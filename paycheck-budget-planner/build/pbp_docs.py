@@ -1,0 +1,529 @@
+"""PDF documents and listing text for the Paycheck Budget Planner.
+
+Usage: python pbp_docs.py   -> dist/*.pdf, Etsy_Listing_Copy.txt, Etsy_SEO.txt (run test_pbp.py first for test numbers)
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import LETTER, landscape
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import inch
+from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+import pbp_research as R
+from pbp_base import *  # noqa: F401,F403
+
+OUT = Path(__file__).resolve().parent.parent / "dist"
+SS = getSampleStyleSheet()
+H1 = ParagraphStyle("h1", parent=SS["Heading1"], fontSize=18, spaceAfter=8)
+H2 = ParagraphStyle("h2", parent=SS["Heading2"], fontSize=13, spaceBefore=10, spaceAfter=4)
+H3 = ParagraphStyle("h3", parent=SS["Heading3"], fontSize=11, spaceBefore=6, spaceAfter=2)
+P = ParagraphStyle("p", parent=SS["BodyText"], fontSize=10, leading=13.5, spaceAfter=5)
+SMALL = ParagraphStyle("s", parent=P, fontSize=8.5, leading=11)
+CELL = ParagraphStyle("c", parent=P, fontSize=8, leading=10, spaceAfter=0)
+CODE = ParagraphStyle("code", parent=P, fontName="Courier", fontSize=8, leading=10, backColor=colors.HexColor("#F2F2F2"))
+
+
+def p(t, st=P):
+    return Paragraph(t, st)
+
+
+def bullets(items):
+    return [p("•&nbsp;&nbsp;" + t) for t in items]
+
+
+def table(rows, widths, head=True, size=8):
+    st = ParagraphStyle("t", parent=CELL, fontSize=size, leading=size + 2)
+    data = [[Paragraph(str(c), st) for c in r] for r in rows]
+    t = Table(data, colWidths=widths, repeatRows=1 if head else 0)
+    style = [("GRID", (0, 0), (-1, -1), 0.4, colors.grey), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+             ("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3)]
+    if head:
+        style.append(("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#D9D9D9")))
+    t.setStyle(TableStyle(style))
+    return t
+
+
+def doc(name, story, title, land=False):
+    size = landscape(LETTER) if land else LETTER
+
+    def footer(cv, d):
+        cv.saveState()
+        cv.setFont("Helvetica", 8)
+        cv.drawString(0.6 * inch, 0.45 * inch, f"Paycheck Budget Planner · {title}")
+        cv.drawRightString(size[0] - 0.6 * inch, 0.45 * inch, f"Page {d.page}")
+        cv.restoreState()
+    d = SimpleDocTemplate(str(OUT / name), pagesize=size, leftMargin=0.7 * inch, rightMargin=0.7 * inch,
+                          topMargin=0.7 * inch, bottomMargin=0.7 * inch, title=f"Paycheck Budget Planner: {title}", author="Brassledger")
+    d.build(story, onFirstPage=footer, onLaterPages=footer)
+    print("wrote", name)
+
+
+SHEETS = [
+    (S_START, "Instructions, setup steps, how the calculations work, troubleshooting."),
+    (S_SET, "Currency, budget start date (any month), pay frequency and pay days, plan per paycheck, bill and debt options, "
+            "and the lists behind every dropdown: income sources, expense / savings / debt categories with monthly budgets, payment methods."),
+    (S_DASH, "Pick a month: income, expenses, savings, debt payments, remaining money, budget balance, savings rate; budget-year-to-date "
+             "totals; upcoming and overdue bills; top spending categories; savings progress; debt summary; three charts."),
+    (S_PAY, "One row per paycheck (up to 60): pay date, period, expected income, planned bills (automatic), planned spending, savings "
+            "and debt, planned left over, then actual income, bills, variable spending, savings, debt and the remaining balance. "
+            "A panel lists the bills assigned to any paycheck."),
+    (S_MB, "Budget against actual for a chosen month: income by source, expenses / savings / debt by category, totals and "
+           "differences. A grid lets you change any expense budget for a single month."),
+    (S_BILL, "Each bill once (amount, first due date, how it repeats, which paycheck pays it, autopay). Shows the next unpaid due "
+             "date, status, paycheck, payments logged and a 12-month status grid."),
+    (S_TX, "The transaction list (1,500 rows). Every real money movement is entered here once."),
+    (S_SAV, "Savings goals: target, starting amount, deposits, withdrawals, current amount, remaining, % complete, months left, "
+            "amount needed per month."),
+    (S_DEBT, "Debts: balances, APR, minimum and extra payments, payments logged, current balance, snowball and avalanche order, "
+             "estimated months, payoff dates and interest."),
+    (S_SUB, "Subscriptions: cost, billing frequency, next payment date, monthly and yearly cost, paid this budget year."),
+    (S_ANN, "The 12 months side by side: paychecks, budgeted and actual income and expenses, savings, debt payments, remaining, "
+            "savings rate, cumulative remaining; debt and savings summary; chart."),
+]
+
+
+# ================================================================== USER GUIDE
+def user_guide():
+    s = [p("Paycheck Budget Planner", H1), p("User guide", H2),
+         p("This workbook plans your money paycheck by paycheck. You enter your setup once, then log real transactions as they "
+           "happen. Every plan, total, status and chart is calculated from those two things. It runs in Microsoft Excel 2016 or "
+           "later on Windows or Mac, with no macros."),
+         p("1. How the workbook is organised", H2),
+         p("<b>Yellow cells</b> are for you. White cells are formulas and are locked so they cannot be overwritten by accident "
+           "(Review &gt; Unprotect Sheet; there is no password)."),
+         table([["Sheet", "What it is for"]] + [[a, b] for a, b in SHEETS], [1.6 * inch, 5.3 * inch]),
+         p("The golden rule: every real transaction is typed once, on EXPENSE TRACKER. The paycheck planner, monthly budget, "
+           "bill status, savings goals, debt balances and dashboard all read from that list. You never type the same amount "
+           "twice, so nothing is counted twice."),
+         p("2. Setting up (about 20 minutes)", H2),
+         p("2.1 General", H3),
+         *bullets(["<b>Currency symbol</b>: shown in headings. Amounts are plain numbers with two decimals.",
+                   "<b>Budget start date</b>: any date. The budget year is the 12 calendar months starting with that month, "
+                   "so you can start in July or any other month. The first paycheck is the first payday on or after this date."]),
+         p("2.2 Pay schedule", H3),
+         table([["Frequency", "What to enter", "How dates are worked out"],
+                ["Weekly", "A recent pay date", "Every 7 days from that date (52 or 53 paychecks a year)"],
+                ["Biweekly", "A recent pay date", "Every 14 days from that date (26 or 27 a year). Months with 3 paychecks happen "
+                                                  "automatically and are counted in that month"],
+                ["Semi-monthly", "Two days of the month (31 = last day)", "Twice a month on those days (24 a year). "
+                                                                          "Short months use the last day"],
+                ["Monthly", "The payday (31 = last day)", "Once a month (12 a year)"],
+                ["Custom", "Each pay date on PAYCHECK PLANNER", "Your dates, in order. Use this for irregular or gig income"]],
+               [1.1 * inch, 2.1 * inch, 3.7 * inch]),
+         p("For semi-monthly and monthly pay, choose what happens when a payday falls on a weekend: no change, the Friday "
+           "before, or the Monday after. Biweekly and weekly dates never move: they count from your real payday."),
+         p("2.3 Income sources", H3),
+         p("List every source on SETTINGS. Type <b>Paycheck</b> = take-home pay received on the pay schedule; the amount is "
+           "per paycheck, and all Paycheck sources are added together for each paycheck. Type <b>Monthly</b> or <b>Irregular</b> "
+           "= other income, amount per month (rent from a tenant, child support, side jobs). These add to each month's budgeted income."),
+         p("2.4 Categories and budgets", H3),
+         p("Expense, savings and debt categories each have a monthly budget. Keep each list without blank rows in the middle "
+           "(the dropdowns stop at the first gap). Change any expense budget for one month in the grid at the bottom of MONTHLY BUDGET."),
+         p("2.5 Plan per paycheck", H3),
+         p("How much of each paycheck goes to variable spending (groceries, gas...), savings, and debt payments that are not "
+           "bills. These fill every paycheck on PAYCHECK PLANNER; type over any paycheck to change just that one."),
+         p("2.6 Bills", H3),
+         p("On BILL TRACKER enter each bill once: name (unique), category, amount, first due date, how it repeats (monthly, every "
+           "2 months, quarterly, every 6 months, annually, one-time), an optional end date, payment method, which paycheck pays it, "
+           "and whether it is on autopay."),
+         *bullets(["<b>Auto</b>: the last paycheck on or before the due date (the usual choice).",
+                   "<b>1st / 2nd / last paycheck of the month</b>: a fixed paycheck within the due month. If that paycheck comes "
+                   "after the due date, the Check column warns you."]),
+         p("2.7 Savings goals, debts and subscriptions", H3),
+         p("One row each on SAVINGS TRACKER, DEBT TRACKER and SUBSCRIPTION TRACKER. Names must be unique: they appear in the "
+           "'Bill / goal / debt / subscription' dropdown on EXPENSE TRACKER."),
+         PageBreak(),
+         p("3. Entering transactions", H2),
+         table([["Column", "What to type"],
+                ["Date", "The date the money moved."],
+                ["Description", "Anything that helps you recognise it."],
+                ["Type", "Income · Expense · Bill · Subscription · Savings · Savings withdrawal · Debt payment."],
+                ["Category", "From the list. Can be blank for a linked bill, subscription, goal or debt (their category is used)."],
+                ["Amount", "Always positive. The Type says which way the money moved."],
+                ["Payment method", "From the list (optional)."],
+                ["Bill / goal / debt / subscription", "Required for Bill, Subscription and Debt payment; recommended for Savings."],
+                ["Paycheck #", "Leave blank: it is set from the date. Type a number to move this transaction to another paycheck."],
+                ["Notes", "Optional."]], [2.1 * inch, 4.8 * inch]),
+         p("Calculated columns: ID, Paycheck #, Budget month #, Category used, Group (Income, Spending, Savings, Debt), Net amount "
+           "(withdrawals count negative toward savings) and <b>Check</b>, which tells you when something is missing, outside the "
+           "budget year, not linked, or a possible duplicate (same date, description, type and amount)."),
+         p("Examples", H3),
+         table([["You...", "Type", "Bill / goal / debt"],
+                ["get paid", "Income (category: the income source)", ""],
+                ["pay rent", "Bill", "Rent"],
+                ["buy groceries", "Expense (category Groceries)", ""],
+                ["are charged for Netflix", "Subscription", "Netflix"],
+                ["move $200 to savings", "Savings", "Emergency fund"],
+                ["take $500 out of savings", "Savings withdrawal", "Emergency fund"],
+                ["pay the credit card", "Debt payment", "Visa card"]], [2.2 * inch, 2.8 * inch, 1.9 * inch]),
+         p("Paying a credit card bill: if you track the card as a debt, log the payment as a Debt payment. If you buy things on "
+           "the card, log each purchase as an Expense when you buy it; then the card payment is a Debt payment, not another "
+           "expense, so nothing is counted twice."),
+         p("4. What is calculated, and how", H2),
+         p("4.1 Paycheck planner", H3),
+         p("Each paycheck's period runs from its pay date to the day before the next pay date. A transaction belongs to the "
+           "paycheck whose period contains its date (transactions before the first paycheck belong to paycheck 1)."),
+         p("<b>Planned left over</b> = Expected income - planned bills - planned variable spending - planned savings - planned "
+           "debt payments. <b>Remaining balance</b> = Actual income - bills, subscriptions and variable expenses - savings (net) - "
+           "debt payments. Status shows Upcoming, OK, Overspent, No income logged, or a check if custom dates are out of order."),
+         p("4.2 Bills", H3),
+         p("For each bill and each budget month the workbook decides whether a due date falls in that month, the due date (the day "
+           "of the first due date, or the last day of shorter months), and the paycheck that covers it. A bill is <b>Paid</b> when "
+           "Bill payments linked to it within the matching window (default 15 days either side of the due date) reach the share "
+           "set on SETTINGS (default 50 %, so a variable electric bill still counts as paid). Each payment can only match one due "
+           "date: the windows never overlap. Otherwise the status is Partly paid, Overdue, Autopay scheduled, Due soon or Upcoming."),
+         p("4.3 Monthly budget and annual overview", H3),
+         p("Budgeted income for a month = the expected income of the paychecks dated in that month (from PAYCHECK PLANNER, so a "
+           "month with 3 biweekly paychecks has 3) + Monthly and Irregular sources. Actual figures are SUMIFS of EXPENSE TRACKER "
+           "by budget month and group. Remaining = income - expenses - savings - debt payments. Savings rate = savings / income."),
+         p("4.4 Savings and debts", H3),
+         p("Goal current amount = amount already saved + Savings - Savings withdrawals linked to the goal (all dates). Needed per "
+           "month = remaining / months left to the target date."),
+         p("Debt current balance = the latest statement balance if you type one, otherwise starting balance - payments logged "
+           "(interest is not deducted from your payments, so enter a statement balance from time to time). The payoff plan is an "
+           "<b>estimate</b>: fixed APR, interest charged monthly at APR/12, the monthly payment budget (all minimums + extra) paid "
+           "every month, no new charges, and the payment of a paid-off debt rolls into the next one. Snowball pays the smallest "
+           "balance first; avalanche pays the highest APR first. The plan starts next month and runs up to 30 years."),
+         p("5. Troubleshooting", H2),
+         *bullets(["<b>A transaction isn't counted</b>: read its Check column.",
+                   "<b>A bill still shows Overdue</b>: the payment must be Type 'Bill', linked to that bill, and dated within the "
+                   "matching window.",
+                   "<b>A name is missing from a dropdown</b>: remove blank rows in the middle of that list on SETTINGS.",
+                   "<b>Duplicate names</b> turn red: bill, goal, debt and subscription names must be unique.",
+                   "<b>Pay dates look wrong</b>: check the frequency and paydays on SETTINGS; for Custom, dates must increase.",
+                   "<b>Totals don't change</b>: Formulas &gt; Calculation Options &gt; Automatic.",
+                   "<b>More than 1,500 transactions</b>: start a new file for the next budget year, or unprotect EXPENSE TRACKER and "
+                   "copy the last row down (the totals use fixed ranges to row 1505, so also extend the named ranges Tx* in "
+                   "Formulas &gt; Name Manager).",
+                   "<b>New budget year</b>: save a copy, change the budget start date, delete last year's transactions. Your "
+                   "lists, bills, goals, debts and subscriptions carry over."]),
+         p("6. Limits", H2),
+         *bullets(["60 paychecks, 1,500 transactions, 50 bills, 20 savings goals, 15 debts, 30 subscriptions, 40 expense categories.",
+                   "Bills repeat monthly, every 2 / 3 / 6 / 12 months, or once. Weekly or biweekly bills: add them to variable "
+                   "spending or log them as Expenses.",
+                   "Estimates only. Not financial, tax or legal advice."])]
+    doc("User_Guide.pdf", s, "User guide")
+
+
+# ================================================================== QUICK START
+def quick_start():
+    s = [p("Paycheck Budget Planner", H1), p("Quick start", H2),
+         p("Yellow cells are yours. Everything else calculates. Works in Excel 2016 or later (Windows and Mac). No macros."),
+         p("Set up once (about 20 minutes)", H2),
+         *[p(f"<b>{i}.</b> {t}") for i, t in enumerate([
+             "<b>SETTINGS</b>: budget start date (any month), pay frequency, and your payday (a recent pay date for weekly or "
+             "biweekly; the two days for semi-monthly; the day for monthly).",
+             "<b>SETTINGS, Income sources</b>: your take-home pay per paycheck (type Paycheck), plus any other monthly income.",
+             "<b>SETTINGS, Categories</b>: adjust the expense, savings and debt categories and type a monthly budget for each.",
+             "<b>SETTINGS, Plan per paycheck</b>: how much of each paycheck goes to spending, savings and extra debt payments.",
+             "<b>BILL TRACKER</b>: each bill once, with its first due date and how often it repeats.",
+             "<b>SAVINGS, DEBT and SUBSCRIPTION TRACKERS</b>: your goals, debts and subscriptions."], 1)],
+         p("Every day or every payday", H2),
+         *[p(f"<b>{i}.</b> {t}") for i, t in enumerate([
+             "On <b>EXPENSE TRACKER</b>, add one row per transaction: date, description, Type, category, amount.",
+             "For a bill, subscription, savings deposit or debt payment, pick it in 'Bill / goal / debt / subscription'.",
+             "Open <b>PAYCHECK PLANNER</b> to see what each paycheck must cover and what's left, and <b>DASHBOARD</b> for "
+             "the month, upcoming bills and progress."], 1)],
+         p("Good to know", H2),
+         *bullets(["Months with three biweekly paychecks are handled automatically.",
+                   "Amounts are always positive; the Type says which way the money moved.",
+                   "A bill shows Paid as soon as a linked payment is logged near its due date.",
+                   "The Check column on EXPENSE TRACKER tells you if a row is not counted, and flags possible duplicates.",
+                   "Sheets are protected without a password (Review > Unprotect Sheet) so formulas are not overwritten by accident.",
+                   "The full User Guide explains every sheet."]),
+         p("Estimates only. Not financial, tax or legal advice.", SMALL)]
+    doc("Quick_Start_Guide.pdf", s, "Quick start")
+
+
+# ================================================================== TECHNICAL
+def technical(results):
+    names = [("Settings", "Currency, BudgetStart, BudgetMonth1, BudgetEnd, PayFreq, PayAnchor, SemiDay1, SemiDay2, MonthlyDay, "
+                          "WeekendRule, DefVariable, DefSavings, DefDebt, BillGrace, DueSoonDays, UpcomingDays, PaidShare, "
+                          "DebtStrategy, ExpPerPaycheck"),
+             ("Lists", "IncNames, IncType, IncAmount, ExpNames, ExpBudget, SavCatNames, SavCatBudget, DebtCatNames, DebtCatBudget, "
+                       "lstPayMethod, lstAllCats, lstLinked, lstMonthLabels, lstRecur, RecurMonths, lstPayFrom, lstSubFreq, SubFreqMonths"),
+             ("Months", "MonthLabels, MonthStarts, MonthEnds, MBMonth, DashMonth"),
+             ("Transactions", "TxDate, TxDesc, TxType, TxAmount, TxLinked, TxPaycheck, TxMonth, TxCat, TxGroup, TxNet, TxCheck"),
+             ("Paychecks", "PayNums, PayDates, PayMonth, PayExpected, PayPlannedBills, SelPaycheck"),
+             ("Bills", "BillNames, BillCats, OccName, OccDue, OccAmount, OccPaid, OccPaycheck, OccStatus, OccUpKey, OccDetailKey, OccOccurs"),
+             ("Goals / debts / subs", "GoalNames, GoalCats, GoalTarget, GoalCurrent, GoalPct, DebtNames, DebtCats, DebtStart, DebtAPR, "
+                                      "DebtMin, DebtExtra, DebtCurBal, PlanStart, SubNames, SubCats, SubMonthlyTotal"),
+             ("Monthly budget grid", "GridM1 ... GridM12, GridDefault")]
+    s = [p("Paycheck Budget Planner", H1), p("Technical documentation", H2),
+         p("Workbook built with Python (openpyxl). Every calculated cell is a formula; nothing is pasted as a value. No VBA, "
+           "macros, external connections, Power Query, LAMBDA, LET, XLOOKUP, FILTER, SORT, UNIQUE or other dynamic-array "
+           "functions, so it calculates the same in Excel 2016, 2019, 2021 and Microsoft 365. Functions used: SUMIFS, COUNTIFS, "
+           "COUNTIF, SUMPRODUCT, INDEX, MATCH, SMALL, LARGE, IFERROR, IF/AND/OR, CHOOSE, MIN/MAX, DATE, EDATE, EOMONTH, YEAR, "
+           "MONTH, DAY, WEEKDAY, INT, MOD, TODAY, TEXT, LEFT, LOWER, ROUND, N."),
+         p("1. Single source of truth and data flow", H2),
+         table([["Question", "Answer"],
+                ["Where is income entered?", "Expected income: SETTINGS income sources (per paycheck / per month), adjustable per "
+                                             "paycheck on PAYCHECK PLANNER col G. Actual income: EXPENSE TRACKER, Type = Income."],
+                ["Where are expenses entered?", "EXPENSE TRACKER only (Type Expense, Bill or Subscription). Budgets: SETTINGS "
+                                                "category budgets and the MONTHLY BUDGET grid. Bill definitions: BILL TRACKER (plans, not money)."],
+                ["How are expenses assigned to paychecks?", "TxPaycheck = the paycheck whose period contains the date: "
+                                                            "MAX(1, COUNTIF(PayDates, \"<=\"&date)), or the number typed in column I."],
+                ["How are recurring bills handled?", "Defined once on BILL TRACKER. CALC_BILLS expands each bill into 12 month rows "
+                                                     "(600 rows) with occurrence, due date, covering paycheck, amount paid and status. "
+                                                     "These rows are plans; they never add to actual totals."],
+                ["How are savings contributions recorded?", "EXPENSE TRACKER, Type Savings (+) or Savings withdrawal (-), linked to a goal."],
+                ["How are debt payments recorded?", "EXPENSE TRACKER, Type Debt payment, linked to a debt."],
+                ["Where does the dashboard get its figures?", "ANNUAL OVERVIEW rows (selected month and year-to-date), CALC_BILLS "
+                                                              "(upcoming bills), CALC (top categories), SAVINGS / DEBT TRACKER totals."],
+                ["How are monthly and annual totals calculated?", "SUMIFS over the Tx* ranges by TxMonth (1-12 within the budget "
+                                                                  "year, 0 outside) and TxGroup. Annual = sum of the 12 months."]],
+               [2.0 * inch, 4.9 * inch]),
+         p("Because every actual figure is a SUMIFS of the one transaction list, a transaction can only be counted once per "
+           "total. Bill status reads payments but adds nothing to spending; the paycheck planner's planned bills are plans and "
+           "are never added to actuals."),
+         p("Identifiers: transactions get ID T0001... from their row; bills, goals, debts and subscriptions are identified by their "
+           "(unique, duplicate-highlighted) names; paychecks by number 1-60; budget months by number 1-12."),
+         p("2. Sheets", H2),
+         table([["Sheet", "Role", "Size"], [S_SET, "Inputs, lists (Excel tables)", "5 list tables"],
+                [S_TX, "Ledger (Excel table tblTransactions)", "1,500 rows, 9 inputs + 7 calculated columns"],
+                [S_PAY, "Pay schedule, plan and actuals per paycheck", "60 paychecks"],
+                [S_BILL, "Bill definitions + status grid (table tblBills)", "50 bills x 12 months"],
+                [S_SAV, "Goals (tblSavingsGoals)", "20"], [S_DEBT, "Debts (tblDebts)", "15"],
+                [S_SUB, "Subscriptions (tblSubscriptions)", "30"], [S_MB, "Monthly budget vs actual + budget grid", "40/15/15 categories"],
+                [S_ANN, "12-month totals", "12 rows"], [S_DASH, "Selected month, YTD, upcoming bills, charts", ""],
+                [S_CALC + " (hidden)", "Months, pay-date generator, compacted dropdown lists, lookup lists, top categories", ""],
+                [S_CB + " (hidden)", "Bill occurrences", "600 rows"],
+                [S_SNOW + ", " + S_AVAL + " (hidden)", "Debt payoff simulations", "360 months x 15 debts each"]],
+               [2.0 * inch, 3.4 * inch, 1.5 * inch]),
+         p("3. Key calculations", H2),
+         p("3.1 Pay dates (CALC D5:K64)", H3),
+         *bullets(["Weekly / biweekly: first paycheck P1 = anchor + step x CEILING((start - anchor) / step), "
+                   "implemented as anchor + step*(-INT(-(start-anchor)/step)); paycheck k = P1 + step(k-1).",
+                   "Semi-monthly: candidate j = DATE(Y, M + INT(j/2), MIN(day1 or day2, last day of that month)), weekend rule "
+                   "applied; shift s = number of start-month candidates before the start date; paycheck k = candidate(k-1+s).",
+                   "Monthly: candidate j = DATE(Y, M + j, MIN(payday, last day)), weekend rule, shift 0 or 1.",
+                   "Custom: PAYCHECK PLANNER column D. A pay date after the budget year's last day is dropped.",
+                   "Weekend rule: date - (Sat 1 / Sun 2) for Friday before; date + (Sat 2 / Sun 1) for Monday after (WEEKDAY(d,2)).",
+                   "Period end = next pay date - 1 (last paycheck: end of the budget year). Budget month of a paycheck = month of its pay date."]),
+         p("3.2 Transactions", H3),
+         p("TxMonth = (YEAR(d)-YEAR(BudgetMonth1))*12 + MONTH(d)-MONTH(BudgetMonth1) + 1 inside the budget year, else 0. "
+           "TxGroup: Income / Savings (Savings, Savings withdrawal) / Debt (Debt payment) / Spending (Expense, Bill, "
+           "Subscription). TxNet = amount, negative for Savings withdrawal. Category used = the typed category, else the linked "
+           "item's category (bill, subscription, goal, debt), else 'Uncategorized'.", P),
+         p("3.3 Bill occurrences (CALC_BILLS)", H3),
+         *bullets(["diff = months from the first due date to the month; occurs if diff >= 0 and (one-time: diff = 0; else diff MOD "
+                   "repeat-months = 0) and the due date is on or before the optional end date.",
+                   "Due date = DATE(year, month, MIN(DAY(first due), last day of the month)).",
+                   "Matching window = (EDATE(due, -repeat months) + grace, due + grace]; one-time: (due - 366, due + grace]. "
+                   "Consecutive windows touch but never overlap, so a payment matches at most one due date.",
+                   "Paid = SUMIFS(TxAmount, TxLinked, bill, TxType, \"Bill\", TxDate in window). Status: Paid if paid > 0 and "
+                   ">= amount x PaidShare; Partly paid; Overdue (due < today); Autopay scheduled; Due soon; Upcoming.",
+                   "Covering paycheck: Auto = MAX(1, COUNTIF(PayDates, \"<=\"&due)); 1st of month = COUNTIF(PayDates, \"<\"&month "
+                   "start) + 1; 2nd = that + 1; last = COUNTIF(PayDates, \"<=\"&month end); falls back to Auto when the month "
+                   "doesn't have that paycheck.",
+                   "Upcoming list: key = due + ROW()/100000 for unpaid occurrences due within UpcomingDays (overdue included), "
+                   "sorted with SMALL and looked up with INDEX/MATCH."]),
+         p("3.4 Debt payoff simulation", H3),
+         p("Debts are ordered by a key (snowball: current balance; avalanche: 1000 - APR x 100; ties by row) using SMALL/MATCH. "
+           "Each month t and position p: owed = previous end x (1 + APR/12) (0 when paid off); min = MIN(minimum, owed); need = "
+           "owed - min; left = MAX(0, budget - sum of mins); extra = MAX(0, MIN(need, left - needs of earlier positions)); end = owed - "
+           "min - extra. Budget = sum of minimum + extra payments of debts with a balance. Months to payoff = COUNTIF(end column, "
+           "\">0.005\") + 1 (\"30+ years\" if never). Interest = sum(owed) - start balance - sum(end, months 1..359).", P),
+         p("3.5 Subscriptions", H3),
+         p("Next payment: weekly = first + 7 x CEILING(days since first / 7); others = EDATE(first, k x CEILING(months since first / k)), "
+           "plus one period if that date is already past. Monthly cost = cost x (52/12 weekly, 1/k otherwise); yearly = x 12.", P),
+         p("4. Named ranges", H2),
+         table([["Group", "Names"]] + [[a, b] for a, b in names], [1.5 * inch, 5.4 * inch]),
+         p("5. Protection, validation and formatting", H2),
+         *bullets(["Every sheet protected without a password; input cells unlocked (yellow), formulas locked. Filtering and "
+                   "sorting are allowed in the protected tables; sorting EXPENSE TRACKER is fine because every calculated column "
+                   "depends only on its own row and on other sheets.",
+                   "Data validation: lists for every dropdown field, dates (2000-2099), non-negative amounts, day 1-31, "
+                   "paycheck 1-60, percentages.",
+                   "Conditional formatting: negative balances and over-budget lines red; Overdue red, Due soon / Partly paid amber, "
+                   "Paid green; duplicate names red; Check messages amber; data bars for goal and debt progress.",
+                   "Excel tables: tblIncome, tblExpenseCats, tblSavingsCats, tblDebtCats, tblPayMethods, tblTransactions, tblBills, "
+                   "tblSavingsGoals, tblDebts, tblSubscriptions. Formulas use named fixed ranges (not structured references), which "
+                   "keeps them identical across Excel versions and lets the test engine evaluate them."]),
+         p("6. Design decisions and alternatives", H2),
+         table([["Requested", "Decision", "Why"],
+                ["Dynamic formulas where supported", "Not used", "Excel 2016/2019 lack dynamic arrays; buyers' most common complaint "
+                                                                "is templates that break in their Excel version. Sorted lists use SMALL/INDEX instead."],
+                ["Excel tables", "Used for all lists and logs", "Tables can't auto-grow on a protected sheet, so they are pre-sized "
+                                                               "(1,500 transactions etc.)."],
+                ["Recurring bills without duplicates", "Bill definitions + occurrence engine + payment matching windows",
+                 "A bill is entered once; payments are entered once; status is derived."],
+                ["Weekly / biweekly bills", "Not in BILL TRACKER", "Log as Expenses or budget as variable spending; repeating "
+                                                                  "every N days would need a different occurrence model."],
+                ["Debt current balance", "Statement balance if given, else start - payments", "Actual interest charged is unknown "
+                                                                                              "to the workbook; payoff dates are labelled estimates."]],
+               [1.6 * inch, 2.0 * inch, 3.3 * inch]),
+         p("7. Testing", H2),
+         p(results["summary"]),
+         p("Tested with LibreOffice Calc (headless) as the calculation engine and compared with an independent Python model. "
+           "<b>The workbook was not opened or calculated in Microsoft Excel during development.</b> Function choices are restricted "
+           "to ones that exist in Excel 2016, but conditional-format rendering, chart appearance and table styling should be "
+           "checked once in desktop Excel before sale.", P)]
+    doc("Technical_Documentation.pdf", s, "Technical documentation")
+
+
+# ================================================================== RESEARCH
+def research():
+    rows = [["#", "Product (as titled)", "Price", "Reviews", "Main features", "Pay frequencies", "Platform", "Differentiator",
+             "Complaints", "Gaps / improvements"]]
+    for i, c in enumerate(R.COMPETITORS, 1):
+        name, url, price, rev, feat, freq, comp, diff, compl, gaps = c
+        rows.append([i, f"{name}<br/><font size=6 color='#1F4E79'>{url}</font>", price, rev, feat, freq, comp, diff, compl, gaps])
+    w = [0.25, 2.2, 0.65, 0.7, 1.35, 0.8, 0.7, 0.95, 0.9, 1.0]
+    s = [p("Paycheck Budget Planner", H1), p("Etsy market research report (December 2026)", H2),
+         p("Method and limits", H3),
+         p(R.__doc__.replace("\n", " ")),
+         p(f"{len(R.COMPETITORS)} listings were reviewed across the searched terms (paycheck budget planner, budget by paycheck, "
+           "biweekly budget, Excel budget planner, monthly budget, paycheck expense tracker, bill payment tracker, personal "
+           "finance spreadsheet)."),
+         p("Competitor comparison", H2),
+         table(rows, [x * inch for x in w], size=6.5),
+         p("Market overview", H2), *bullets(R.MARKET),
+         p("Customer complaints seen in reviews", H2), *bullets(R.COMPLAINTS),
+         p("Most common features", H2), *bullets(R.COMMON),
+         p("Features that sit at the top of the price range", H2), *bullets(R.PREMIUM),
+         p("Missing or weak functionality", H2), *bullets(R.MISSING),
+         p("Opportunities and resulting product requirements", H2),
+         *bullets(["Excel-native, version-safe: built for desktop Excel 2016+ with no dynamic arrays or macros; states it plainly "
+                   "(answers the most common complaint).",
+                   "Real pay schedules: weekly, biweekly (26/27 paychecks, 3-paycheck months), semi-monthly (two set days, last day "
+                   "of month, weekend rule), monthly, custom/irregular; start in any month.",
+                   "Bills assigned to paychecks automatically, with paid / overdue status from logged payments and a 12-month grid.",
+                   "One transaction list feeding every sheet, with duplicate and error checks.",
+                   "Debt snowball and avalanche side by side with stated assumptions; savings goals with needed-per-month.",
+                   "Subscription tracker with true monthly and yearly cost.",
+                   "Documentation that removes the learning-curve complaint: Start Here sheet, quick start, full guide."]),
+         p("Pricing", H2),
+         p("Observed listing prices cluster at $2-$25, with frequent 30-50 % sales. Multi-tab 'ultimate' paycheck files with "
+           "hundreds of reviews are the established competitors. A new shop with no reviews cannot win on reviews, so the offer has "
+           "to win on function and Excel reliability."),
+         *bullets(["Suggested list price: <b>$16.99</b>, with a launch sale of 30-40 % (about $10-12) for the first weeks to "
+                   "collect reviews.",
+                   "After 10+ reviews, test $19.99. Above ~$25 the listing competes with bundles that include Google Sheets versions.",
+                   "Do not price at $2-5: those listings are mostly simple single-tab files, and the product's depth would be undersold."]),
+         p("No sales figures are reported: Etsy does not show listing sales, and sellers' own claims were excluded.", SMALL)]
+    doc("Etsy_Research_Report.pdf", s, "Etsy research report", land=True)
+
+
+# ================================================================== LISTING TEXT
+TITLE = ("Paycheck Budget Planner Excel, Budget by Paycheck Spreadsheet, Biweekly Budget Template, Bill Tracker, "
+         "Debt Snowball, Savings Tracker")
+TAGS = ["paycheck budget", "budget by paycheck", "biweekly budget", "excel budget", "budget spreadsheet", "bill tracker",
+        "paycheck planner", "debt snowball", "savings tracker", "expense tracker", "semi monthly budget", "monthly budget",
+        "personal finance"]
+
+
+def listing_txt():
+    assert len(TITLE) <= 140, len(TITLE)
+    assert len(TAGS) == 13 and all(len(t) <= 20 for t in TAGS) and len(set(TAGS)) == 13
+    copy = f"""TITLE ({len(TITLE)}/140)
+{TITLE}
+
+DESCRIPTION
+Plan every paycheck before it arrives: which bills it has to cover, what's left for groceries and gas, and how much goes to savings and debt.
+
+The Paycheck Budget Planner is an Excel workbook that builds your real pay schedule for you (weekly, biweekly, semi-monthly, monthly or custom), assigns each bill to the paycheck that pays it, and tracks every dollar from one simple transaction list. Months with three biweekly paychecks are handled automatically.
+
+WHAT IT DOES
+- Paycheck planner: up to 60 paychecks with pay dates generated from your schedule, expected pay, bills due, planned spending, savings and debt, and what's actually left
+- Bill tracker: enter each bill once; due dates, the paycheck that covers it and Paid / Due soon / Overdue status for all 12 months
+- Expense tracker: one list for every transaction (1,500 rows), with automatic paycheck, month and category, and a check column that flags mistakes and possible duplicates
+- Monthly budget: budget vs actual by category, with a grid to change any category for a single month
+- Savings tracker: up to 20 goals with progress, months left and how much to save per month
+- Debt tracker: up to 15 debts with debt snowball and debt avalanche compared, estimated payoff dates and interest
+- Subscription tracker: next payment dates and the true monthly and yearly cost
+- Annual overview: 12 months of income, expenses, savings, debt payments and savings rate
+- Dashboard: the month at a glance, upcoming and overdue bills, top spending categories, savings progress and charts
+
+PAY SCHEDULES
+- Weekly and biweekly: counted from your real payday (52/53 or 26/27 paychecks a year)
+- Semi-monthly: two set days a month, including "last day of the month"
+- Monthly
+- Weekend paydays can move to the Friday before or the Monday after
+- Custom: type your own dates and amounts for irregular or gig income
+- Start in any month: your budget year doesn't have to begin in January
+
+WHY IT'S DIFFERENT
+- Built for Microsoft Excel: works in Excel 2016, 2019, 2021 and Microsoft 365 on Windows and Mac. No macros, no add-ons, no newer functions that break in older versions.
+- Enter each transaction once. Every total, status and chart comes from that list, so nothing is counted twice.
+- Formulas are locked so you can't break them by accident (no password, so you can still change anything).
+
+WHAT YOU GET
+- Paycheck_Budget_Planner.xlsx (blank, ready for your numbers, with common US categories)
+- Paycheck_Budget_Planner_Demo.xlsx (filled with a sample year so you can see every sheet working)
+- User Guide (PDF) and Quick Start Guide (PDF)
+
+COMPATIBILITY
+Microsoft Excel 2016 or later, desktop (Windows or Mac). Not designed for Google Sheets, Numbers or the Excel mobile apps.
+
+HOW IT WORKS
+Instant digital download. No physical item is shipped. After purchase, download the files from your Etsy account (Purchases and reviews).
+
+PLEASE NOTE
+Calculations are estimates based on the numbers you enter. Debt payoff dates are estimates with the assumptions explained in the file. Not financial, tax or legal advice. For personal use; please don't resell or share the files.
+
+Designed by Brassledger with help from AI tools; the workbook was built and tested by the seller.
+
+FEATURE LIST (short)
+- Weekly, biweekly, semi-monthly, monthly and custom pay schedules
+- Automatic pay dates and three-paycheck months
+- Bills assigned to paychecks automatically
+- Paid / due soon / overdue bill status
+- 1,500-row transaction tracker with duplicate check
+- Monthly budget vs actual with per-month budgets
+- Savings goals, debt snowball and avalanche, subscriptions
+- Annual overview and dashboard with charts
+- Excel 2016+ desktop, no macros
+"""
+    (OUT / "Etsy_Listing_Copy.txt").write_text(copy, encoding="utf-8")
+    seo = f"""ETSY TAGS (13, each 20 characters or fewer)
+{chr(10).join(f"{i + 1}. {t} ({len(t)})" for i, t in enumerate(TAGS))}
+
+TITLE ({len(TITLE)}/140)
+{TITLE}
+
+PRIMARY KEYWORDS
+paycheck budget, budget by paycheck, paycheck budget planner, biweekly budget spreadsheet, budget by paycheck spreadsheet,
+excel budget template, paycheck to paycheck budget
+
+SECONDARY KEYWORDS
+bill tracker spreadsheet, bill payment tracker, monthly budget spreadsheet, semi monthly budget, weekly budget template,
+debt snowball spreadsheet, debt avalanche, savings goal tracker, sinking funds, subscription tracker, expense tracker excel,
+personal finance spreadsheet, zero based budget, 3 paycheck month, budget planner excel, financial planner
+
+ATTRIBUTES TO SET
+Category: Paper & Party Supplies > Paper > Stationery > Design & Templates > Templates (or the closest 'Templates' option)
+Type: Digital download · File types: XLSX, PDF · Designed by seller: Yes · Who made it: I did · What is it: A finished product
+
+NOTES
+- Lead the title with the phrases buyers type ("paycheck budget", "budget by paycheck", "biweekly budget").
+- Mention "Excel" early: most competing listings are Google Sheets, and Excel buyers search for it.
+- Do not use competitors' shop names or trademarked terms in tags.
+"""
+    (OUT / "Etsy_SEO.txt").write_text(seo, encoding="utf-8")
+    print("wrote Etsy_Listing_Copy.txt and Etsy_SEO.txt")
+
+
+def test_summary():
+    f = OUT / "tests" / "test_results.json"
+    if not f.exists():
+        return dict(summary="Test results not available.")
+    res = json.loads(f.read_text())
+    ok = sum(1 for r in res if r[4])
+    scen = sorted({r[0].split(" (after")[0] for r in res})
+    return dict(summary=f"{ok} of {len(res)} checks passed across {len(scen)} test runs (15 scenarios and the demo file). "
+                        "Full results: tests/Paycheck_Budget_Planner_Test_Results.xlsx.", ok=ok, n=len(res))
+
+
+if __name__ == "__main__":
+    OUT.mkdir(parents=True, exist_ok=True)
+    t = test_summary()
+    user_guide()
+    quick_start()
+    technical(t)
+    research()
+    listing_txt()
