@@ -107,7 +107,7 @@ def main():
     PP.build_pdf(pdf)
     r = PdfReader(str(pdf))
     n = len(r.pages)
-    order = sorted(PP.MARKS.items(), key=lambda x: x[1])
+    order = sorted(((k, v) for k, v in PP.MARKS.items() if not k.endswith("__sec")), key=lambda x: x[1])  # __sec: outline-only marks
     for i, (k, pg) in enumerate(order):
         nxt = order[i + 1][1] if i + 1 < len(order) else n + 1
         check(f"pdf {k} fits on one page", nxt - pg == 1, f"spans {nxt - pg}")

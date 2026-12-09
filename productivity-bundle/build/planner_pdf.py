@@ -57,15 +57,17 @@ MARKS: dict = {}   # page key -> page number (filled while building; used by the
 
 class Mark(Flowable):
     """Zero-size flowable: bookmarks the page (link target) and records the current tab for the rail."""
-    def __init__(self, key, tab):
+    def __init__(self, key, tab, outline=None, level=0):
         super().__init__()
-        self.key, self.tab = key, tab
+        self.key, self.tab, self.outline, self.level = key, tab, outline, level
         self.width = self.height = 0
 
     def draw(self):
         MARKS[self.key] = self.canv.getPageNumber()
         self.canv.bookmarkPage(self.key, fit="XYZ", left=0, top=PH)
         self.canv._planner_tab = self.tab
+        if self.outline:                    # PDF outline: the Outline / bookmarks panel in GoodNotes, Notability, Preview
+            self.canv.addOutlineEntry(self.outline, self.key, level=self.level, closed=self.level == 0)
 
 
 _CMAP = set(pdfmetrics.getFont("Sans").face.charToGlyph)
@@ -329,20 +331,20 @@ def build_pdf(out: Path, year=PC.YEAR):
     tabs.append(("notes", "Notes", "A87620", "contents_notes"))
 
     doc = BaseDocTemplate(str(out), pagesize=(PW, PH), leftMargin=MX0, rightMargin=PW - MX1, topMargin=PH - MY1, bottomMargin=MY0,
-                          title=f"Ultimate Planner {year or 'Undated'}", author="Ultimate Productivity Bundle")
+                          title=f"Planner {year or 'Undated'}", author="Brass Ledger")
     frame = Frame(MX0, MY0, CW, MY1 - MY0 - 8, id="f", leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
     doc.addPageTemplates([PageTemplate("p", [frame], onPage=background, onPageEnd=make_rail(tabs))])
     story = []
 
     # cover + index
-    story += [Mark("cover", "index"), Spacer(1, 120),
+    story += [Mark("cover", "index", "Cover"), Spacer(1, 120),
               Paragraph('<font name="Sans-Bold" size="11" color="#D29A3A">B R A S S &nbsp; L E D G E R</font>', ST["title"]), Spacer(1, 14),
               Paragraph(f'<font size="44">Planner{" " + str(year) if year else ""}</font>', ParagraphStyle("big", parent=ST["title"], leading=50)), Spacer(1, 18),
               Paragraph(("" if year else "UNDATED EDITION — use it any year · ") +
                         "Yearly goals · 12 monthly calendars · 53 weekly trackers · 111 templates · 8 note layouts", ST["sub"]), Spacer(1, 30),
               Paragraph(a("index", "Open the General Index ›"), ParagraphStyle("go", parent=ST["link"], fontSize=13)),
               Spacer(1, 10), Paragraph("Tip: the tabs on the left are clickable on every page.", ST["sub"]), PageBreak()]
-    story += [Mark("index", "index")] + header("General index", "1F3D36", f"Ultimate Planner {year}" if year else "Ultimate Planner — Undated",
+    story += [Mark("index", "index", "General index")] + header("General index", "1F3D36", f"Ultimate Planner {year}" if year else "Ultimate Planner — Undated",
                                               "Click any link to jump to that page. Every page has a ⌂ Index link (top right) and the tabs on the left.")
     rows = []
     months = [s for s in secs if s.group == "Months"]
@@ -370,7 +372,7 @@ def build_pdf(out: Path, year=PC.YEAR):
     for s in secs:
         tab = s.key if s.group in ("Months", "Templates", "Weekly", "Notes") else "start"
         if s.group in ("Templates", "Weekly", "Notes"):
-            story += [Mark(f"contents_{s.key}", tab)] + header(s.name, s.color, f"{s.name} — contents", f"{len(s.pages)} pages. Click a title to open it.")
+            story += [Mark(f"contents_{s.key}", tab, s.name, 0)] + header(s.name, s.color, f"{s.name} — contents", f"{len(s.pages)} pages. Click a title to open it.")
             items = [a(p.key, f"{i}. {p.title}") for i, p in enumerate(s.pages, 1)]
             ncol = 4 if len(items) > 30 else 3 if len(items) > 12 else 2
             per = -(-len(items) // ncol)
@@ -378,8 +380,16 @@ def build_pdf(out: Path, year=PC.YEAR):
             t = Table([colsd], colWidths=[CW / ncol] * ncol)
             t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
             story += [t, PageBreak()]
-        for p in s.pages:
-            story += [Mark(p.key, tab)] + fit_page(p, s)
+        for i, p in enumerate(s.pages):
+            if s.group in ("Templates", "Weekly", "Notes"):
+                ol, lvl = p.title, 1
+            elif i == 0:
+                ol, lvl = s.name, 0                       # months and start: the section, then its pages
+                story.append(Mark(f"{p.key}__sec", tab, ol, lvl))
+                ol, lvl = p.title, 1
+            else:
+                ol, lvl = p.title, 1
+            story += [Mark(p.key, tab, ol, lvl)] + fit_page(p, s)
             story.append(PageBreak())
     doc.build(story)
     return doc
