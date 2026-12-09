@@ -29,6 +29,7 @@ SAV_FIRST, SAV_N = 8, 20
 SAV_LAST = SAV_FIRST + SAV_N - 1
 DEBT_FIRST, DEBT_N = 8, 15
 DEBT_LAST = DEBT_FIRST + DEBT_N - 1
+DEBT_SUM = DEBT_LAST + 7                     # first row of the debt summary block under the table
 SUB_FIRST, SUB_N = 8, 30
 SUB_LAST = SUB_FIRST + SUB_N - 1
 LIST_HDR = 30                                # SETTINGS list tables: header row 30, data from 31
@@ -62,11 +63,22 @@ DATE = "mm/dd/yyyy"
 PCT = "0.0%"
 INT0 = "0"
 
-thin = Side(style="thin", color="BFBFBF")
+# Brass Ledger palette
+GREEN, GREEN2, BRASS, PAPER, INK, INK2 = "1F3D36", "2B5148", "D29A3A", "FAF7F2", "222222", "444444"
+BORDER, WHITE, POS, NEG, AMBER_C = "E6E1D8", "FFFFFF", "2E7D4F", "B3261E", "C77A1A"
+CALC_C, BRASS_TINT, POS_TINT, NEG_TINT, MUTED = "F1ECE2", "F6EBD3", "E4EFE8", "F8E1DE", "C9D3CF"
+BODY, TITLE_FONT = "Inter", "Georgia"
+
+thin = Side(style="thin", color=BORDER)
 BOX = Border(left=thin, right=thin, top=thin, bottom=thin)
-F_INPUT = PatternFill("solid", start_color="FFF2CC", end_color="FFF2CC")
-F_HEAD = PatternFill("solid", start_color="D9D9D9", end_color="D9D9D9")
-F_TITLE = PatternFill("solid", start_color="EDEDED", end_color="EDEDED")
+F_INPUT = PatternFill("solid", start_color=WHITE, end_color=WHITE)
+F_CALC = PatternFill("solid", start_color=CALC_C, end_color=CALC_C)
+F_HEAD = PatternFill("solid", start_color=GREEN, end_color=GREEN)
+F_PAPER = PatternFill("solid", start_color=PAPER, end_color=PAPER)
+
+
+def font(size=10, bold=False, color=INK, italic=False, name=BODY):
+    return Font(name=name, size=size, bold=bold, color=color, italic=italic)
 
 
 def q(sheet):
@@ -82,13 +94,14 @@ def col_rng(sheet, col, first, last):
 
 
 class Cells:
-    """Small styling helpers. Inputs: yellow, unlocked. Formulas: plain, locked."""
+    """Brass Ledger cell styles. Inputs: white with a light border, unlocked. Formulas: shaded, locked."""
 
     def inp(self, c, value=None, fmt=None):
         if value is not None:
             c.value = value
         c.fill = F_INPUT
         c.border = BOX
+        c.font = font()
         c.protection = Protection(locked=False)
         if fmt:
             c.number_format = fmt
@@ -96,18 +109,18 @@ class Cells:
     def calc(self, c, value=None, fmt=None, bold=False):
         if value is not None:
             c.value = value
+        c.fill = F_CALC
         c.border = BOX
+        c.font = font(bold=bold)
         c.protection = Protection(locked=True)
         if fmt:
             c.number_format = fmt
-        if bold:
-            c.font = Font(bold=True)
 
     def head(self, ws, row, col, text, width=None):
         c = ws.cell(row=row, column=col, value=text)
-        c.font = Font(bold=True)
+        c.font = font(9, True, PAPER)
         c.fill = F_HEAD
-        c.border = BOX
+        c.border = Border(left=Side(style="thin", color=GREEN), right=Side(style="thin", color=PAPER))
         c.alignment = Alignment(wrap_text=True, vertical="center", horizontal="center")
         if width:
             ws.column_dimensions[c.column_letter].width = width
@@ -116,16 +129,32 @@ class Cells:
     def label(self, ws, cell, text, bold=False, size=None, wrap=False):
         c = ws[cell]
         c.value = text
-        c.font = Font(bold=bold, size=size) if size else Font(bold=bold)
-        if wrap:
-            c.alignment = Alignment(wrap_text=True, vertical="top")
+        c.font = font(size or 10, bold)
+        c.alignment = Alignment(wrap_text=wrap, vertical="top" if wrap else "center", indent=1)
+        return c
+
+    def kicker(self, ws, cell, text, to_col=None):
+        """Brass section label with a brass rule under it (as on the other Brass Ledger products)."""
+        c = ws[cell]
+        c.value = text.upper() if not str(text).startswith("=") else text
+        c.font = font(9, True, BRASS)
+        c.alignment = Alignment(vertical="bottom")
+        if to_col:
+            for col in range(c.column, to_col + 1):
+                ws.cell(row=c.row, column=col).border = Border(bottom=Side(style="medium", color=BRASS))
+        ws.row_dimensions[c.row].height = 20
+        return c
+
+    def note(self, ws, cell, text, size=9):
+        c = ws[cell]
+        c.value = text
+        c.font = font(size, color=INK2, italic=True)
         return c
 
     def title(self, ws, text, sub):
+        """Stored in A1/A2; brand() turns them into the green title bar."""
         ws["A1"].value = text
-        ws["A1"].font = Font(bold=True, size=14)
         ws["A2"].value = sub
-        ws["A2"].font = Font(italic=True, color="595959")
         ws.sheet_view.zoomScale = 100
 
     def name(self, wb, nm, target):
@@ -153,7 +182,7 @@ class Cells:
 
     def table(self, ws, name, rng):
         t = Table(displayName=name, ref=rng)
-        t.tableStyleInfo = TableStyleInfo(name="TableStyleLight1", showRowStripes=True)
+        t.tableStyleInfo = TableStyleInfo(name="TableStyleLight1", showRowStripes=False)
         ws.add_table(t)
 
     def protect(self, ws):

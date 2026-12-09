@@ -64,6 +64,12 @@ def demo():
     d["debts"] = [dict(name="Visa card", cat="Credit card", start=4200, apr=0.2449, min=95, extra=130, day=21),
                   dict(name="Car loan", cat="Car loan", start=14800, apr=0.0689, min=385, extra=0, day=5),
                   dict(name="Student loan", cat="Student loan", start=18500, apr=0.0505, min=220, extra=0, day=28)]
+    for b in d["bills"]:
+        b.setdefault("payfrom", "Auto (last paycheck before due date)")
+    # the paycheck that pays the rent gets a lighter plan (as a real paycheck budget would)
+    pays = [D(2026, 1, 2) + dt.timedelta(days=14 * k) for k in range(27)]
+    rent_pc = {max(1, sum(1 for p in pays if p <= D(2026, mo, 1))) for mo in range(1, 13)}
+    d["plan_overrides"] = {n: ((300, 100, 0) if n in rent_pc else (600, 300, 250)) for n in range(1, 27)}
     tx = []
 
     def add(date, desc, typ, amount, cat="", method="Checking account", linked="", notes=""):

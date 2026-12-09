@@ -8,6 +8,35 @@ from openpyxl.utils import get_column_letter as gl
 
 from pbp_base import *  # noqa: F401,F403
 from pbp_core import AMBER, GREEN, RED
+from pbp_brand import BP
+from openpyxl.styles import Border, PatternFill, Side
+
+
+def style_chart(ch, title, colors, legend=True, fmt="#,##0"):
+    BP.clean_chart(ch, legend=legend)
+    for s, c in zip(ch.series, colors):
+        s.graphicalProperties.solidFill = c
+        s.graphicalProperties.line.solidFill = c
+    ch.title = title
+    ch.y_axis.numFmt = fmt
+    ch.gapWidth = 60
+
+
+def brand_tiles(ws, label_row, value_row, first_col, last_col):
+    """Green tiles with a small label and a brass figure (Brass Ledger dashboards)."""
+    g = PatternFill("solid", start_color="1F3D36", end_color="1F3D36")
+    edge = Side(style="medium", color="FAF7F2")
+    for col in range(first_col, last_col + 1):
+        lab, val = ws.cell(row=label_row, column=col), ws.cell(row=value_row, column=col)
+        for c in (lab, val):
+            c.fill = g
+            c.border = Border(left=edge, right=edge)
+        lab.font = Font(name="Inter", size=8, bold=True, color="C9D3CF")
+        lab.alignment = Alignment(horizontal="left", vertical="bottom", indent=1, wrap_text=True)
+        val.font = Font(name="Inter", size=15, bold=True, color="D29A3A")
+        val.alignment = Alignment(horizontal="left", vertical="center", indent=1, shrink_to_fit=True)
+    ws.row_dimensions[label_row].height = 30
+    ws.row_dimensions[value_row].height = 34
 
 MB_INC, MB_EXP, MB_SAV, MB_DEBT, MB_GRID = 15, 29, 73, 92, 112      # first data rows of each section
 
@@ -28,8 +57,9 @@ class Views(Cells):
         ws["B4"].font = Font(bold=True)
         self.inp(ws["C4"], month_default())
         self.dv_list(ws, "C4", "lstMonthLabels")
-        ws["D4"] = "Month #"
-        self.calc(ws["E4"], "=IFERROR(MATCH(C4,MonthLabels,0),1)", INT0)
+
+        self.calc(ws["E4"], "=IFERROR(MATCH(C4,MonthLabels,0),1)", ";;;")
+        ws["E4"].fill, ws["E4"].border = PatternFill("solid", start_color="FAF7F2", end_color="FAF7F2"), Border()
         self.name(wb, "MBMonth", ref(S_MB, "$E$4"))
         m = "MBMonth"
         # summary
@@ -93,7 +123,7 @@ class Views(Cells):
             self.calc(ws[f"D{r + 1}"], f"=SUM(D{first}:D{r})", MONEY, bold=True)
             self.calc(ws[f"E{r + 1}"], f"=C{r + 1}-D{r + 1}", MONEY, bold=True)
             ws.conditional_formatting.add(f"E{first}:E{r + 1}", CellIsRule(operator="lessThan", formula=["0"], fill=RED))
-            ws.conditional_formatting.add(f"F{first}:F{r - 1}", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="ED7D31"))
+            ws.conditional_formatting.add(f"F{first}:F{r - 1}", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="D29A3A"))
 
         def exp_budget(i, r):
             g = MB_GRID + i
@@ -131,7 +161,7 @@ class Views(Cells):
     def build_annual(self):
         ws, wb = self.ws[S_ANN], self.wb
         self.title(ws, "ANNUAL OVERVIEW", "The 12 months of your budget year side by side. Everything here is calculated.")
-        heads = [("B", "Month", 11), ("C", "Paychecks", 9), ("D", "Budgeted income", 13), ("E", "Actual income", 13),
+        heads = [("B", "Month", 11), ("C", "Paychecks", 11), ("D", "Budgeted income", 13), ("E", "Actual income", 13),
                  ("F", "Budgeted expenses", 13), ("G", "Actual expenses", 13), ("H", "Savings (net)", 12),
                  ("I", "Debt payments", 12), ("J", "Remaining", 13), ("K", "Savings rate", 9),
                  ("L", "Remaining so far (cumulative)", 14), ("M", "Expense budget left", 13)]
@@ -168,7 +198,7 @@ class Views(Cells):
         r = tr + 2
         ws[f"B{r}"] = "Debt and savings this budget year"
         ws[f"B{r}"].font = Font(bold=True)
-        items = [("Debt payments logged", f"=I{tr}", MONEY), ("Debt balance reduction (start - current, DEBT TRACKER)", f"={q(S_DEBT)}!$H$4", MONEY),
+        items = [("Debt payments logged", f"=I{tr}", MONEY), ("Debt reduction (DEBT TRACKER)", "=DebtReduction", MONEY),
                  ("Total saved toward goals (SAVINGS TRACKER)", f"={q(S_SAV)}!$D$5", MONEY),
                  ("Subscriptions, yearly cost (active)", f"={q(S_SUB)}!$H$5", MONEY)]
         for i, (t, fm, fmt) in enumerate(items):
@@ -179,6 +209,7 @@ class Views(Cells):
         ch.add_data(Reference(ws, min_col=5, min_row=hr, max_row=tr - 1), titles_from_data=True)
         ch.add_data(Reference(ws, min_col=7, min_row=hr, max_row=tr - 1), titles_from_data=True)
         ch.set_categories(Reference(ws, min_col=2, min_row=f, max_row=tr - 1))
+        style_chart(ch, "Income and expenses by month", ["1F3D36", "D29A3A"])
         ch.height, ch.width = 7.5, 18
         ch.anchor = f"B{r + 7}"
         ws.add_chart(ch)
@@ -196,7 +227,8 @@ class Views(Cells):
         ws["B4"].font = Font(bold=True)
         self.inp(ws["C4"], month_default())
         self.dv_list(ws, "C4", "lstMonthLabels")
-        self.calc(ws["D4"], "=IFERROR(MATCH(C4,MonthLabels,0),1)", INT0)
+        self.calc(ws["D4"], "=IFERROR(MATCH(C4,MonthLabels,0),1)", ";;;")
+        ws["D4"].fill, ws["D4"].border = PatternFill("solid", start_color="FAF7F2", end_color="FAF7F2"), Border()
         ws["E4"] = '="Amounts in "&Currency'
         self.name(wb, "DashMonth", ref(S_DASH, "$D$4"))
         m = "DashMonth"
@@ -216,9 +248,10 @@ class Views(Cells):
             self.head(ws, 7, c, lab)
             self.calc(ws.cell(row=8, column=c), fm, fmt, bold=True)
         self.head(ws, 7, 8, "Savings rate")
-        for rr in (7, 12, 16, 21):
+        for rr in (7, 12, 16):
             ws.row_dimensions[rr].height = 32
         self.calc(ws["H8"], f'=IFERROR({ann("H")}/{ann("E")},0)', PCT, bold=True)
+        brand_tiles(ws, 7, 8, 2, 8)
         ws["B9"] = ("Monthly budget balance = budgeted income - budgeted expenses, savings and debt payments "
                     "(what your plan leaves unassigned).")
         ws["B9"].font = Font(italic=True, size=9)
@@ -231,8 +264,10 @@ class Views(Cells):
             self.calc(ws.cell(row=13, column=2 + j), fm, MONEY, bold=True)
         self.head(ws, 12, 7, "Savings rate")
         self.calc(ws["G13"], "=IFERROR(D13/B13,0)", PCT, bold=True)
+        brand_tiles(ws, 12, 13, 2, 7)
         for rng in ("B8:G8", "B13:F13"):
-            ws.conditional_formatting.add(rng, CellIsRule(operator="lessThan", formula=["0"], fill=RED))
+            ws.conditional_formatting.add(rng, CellIsRule(operator="lessThan", formula=["0"], fill=RED,
+                                                          font=Font(name="Inter", bold=True, color="B3261E")))
         # upcoming bills
         r0 = 15
         ws[f"B{r0}"] = '="Upcoming and overdue bills (next "&UpcomingDays&" days)"'
@@ -269,39 +304,39 @@ class Views(Cells):
             r = 4 + k
             c[f"AH{r}"] = f"=LARGE($AF$5:$AF${5 + EXP_N},{k})"
             c[f"AI{r}"] = f'=IF(AH{r}<0.005,"",INDEX($AE$5:$AE${5 + EXP_N},MATCH(AH{r},$AF$5:$AF${5 + EXP_N},0)))'
-        ws["J6"] = "Spending by category (this month)"
-        ws["J6"].font = Font(bold=True)
-        self.head(ws, 7, 10, "Category")
-        self.head(ws, 7, 11, "Spent")
-        self.head(ws, 7, 12, "Budget")
-        self.head(ws, 7, 13, "Left")
+        ws["J15"] = "Spending by category (this month)"
+        ws["J15"].font = Font(bold=True)
+        self.head(ws, 16, 10, "Category")
+        self.head(ws, 16, 11, "Spent")
+        self.head(ws, 16, 12, "Budget")
+        self.head(ws, 16, 13, "Left")
         for k in range(1, 11):
-            r = 7 + k
+            r = 16 + k
             self.calc(ws[f"J{r}"], f"={q(S_CALC)}!AI{4 + k}")
             self.calc(ws[f"K{r}"], f'=IF(J{r}="","",ROUND({q(S_CALC)}!AH{4 + k},2))', MONEY)
             self.calc(ws[f"L{r}"], f'=IF(OR(J{r}="",J{r}="Other / uncategorized"),"",IFERROR(INDEX({q(S_MB)}!$C${MB_EXP}:$C${MB_EXP + EXP_N - 1},MATCH(J{r},ExpNames,0)),""))', MONEY)
             self.calc(ws[f"M{r}"], f'=IF(L{r}="","",L{r}-K{r})', MONEY)
-        ws.conditional_formatting.add("M8:M17", CellIsRule(operator="lessThan", formula=["0"], fill=RED))
-        ws["J18"] = '="Budgets shown are for the MONTHLY BUDGET month ("&' + q(S_MB) + '!C4&")."'
-        ws["J18"].font = Font(italic=True, size=9)
+        ws.conditional_formatting.add("M17:M26", CellIsRule(operator="lessThan", formula=["0"], fill=RED))
+        ws["J27"] = '="Budgets shown are for the MONTHLY BUDGET month ("&' + q(S_MB) + '!C4&")."'
+        ws["J27"].font = Font(italic=True, size=9)
         # savings progress
-        ws["J20"] = "Savings progress"
-        ws["J20"].font = Font(bold=True)
+        ws["J29"] = "Savings progress"
+        ws["J29"].font = Font(bold=True)
         for j, h in enumerate(["Goal", "Saved", "Target", "Complete"]):
-            self.head(ws, 21, 10 + j, h)
+            self.head(ws, 30, 10 + j, h)
         for k in range(1, 11):
-            r = 21 + k
+            r = 30 + k
             self.calc(ws[f"J{r}"], f'=INDEX(GoalNames,{k})&""')
             self.calc(ws[f"K{r}"], f'=IF(J{r}="","",INDEX(GoalCurrent,{k}))', MONEY)
             self.calc(ws[f"L{r}"], f'=IF(J{r}="","",INDEX(GoalTarget,{k}))', MONEY)
             self.calc(ws[f"M{r}"], f'=IF(J{r}="","",INDEX(GoalPct,{k}))', PCT)
-        ws.conditional_formatting.add("M22:M31", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="70AD47"))
-        ws["J33"] = "Debt"
-        ws["J33"].font = Font(bold=True)
-        ws["J34"], ws["J35"], ws["J36"] = "Current balance (est.)", "Debt reduction so far", "Debt-free date (est.)"
-        self.calc(ws["L34"], f"={q(S_DEBT)}!$D$5", MONEY, bold=True)
-        self.calc(ws["L35"], f"={q(S_DEBT)}!$H$4", MONEY, bold=True)
-        self.calc(ws["L36"], f"={q(S_DEBT)}!$T$4", DATE, bold=True)
+        ws.conditional_formatting.add("M31:M40", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="2E7D4F"))
+        ws["J42"] = "Debt"
+        ws["J42"].font = Font(bold=True)
+        ws["J43"], ws["J44"], ws["J45"] = "Current balance (est.)", "Debt reduction so far", "Debt-free date (est.)"
+        self.calc(ws["L43"], "=DebtTotalCurrent", MONEY, bold=True)
+        self.calc(ws["L44"], "=DebtReduction", MONEY, bold=True)
+        self.calc(ws["L45"], "=DebtFreeDate", DATE, bold=True)
         # charts
         ch = BarChart()
         ch.type, ch.title = "col", "Monthly income vs expenses"
@@ -309,22 +344,23 @@ class Views(Cells):
         ch.add_data(Reference(ann_ws, min_col=5, min_row=fa - 1, max_row=fa + 11), titles_from_data=True)
         ch.add_data(Reference(ann_ws, min_col=7, min_row=fa - 1, max_row=fa + 11), titles_from_data=True)
         ch.set_categories(Reference(ann_ws, min_col=2, min_row=fa, max_row=fa + 11))
+        style_chart(ch, "Monthly income vs expenses", ["1F3D36", "D29A3A"])
         ch.height, ch.width = 7.5, 17
         ch.anchor = f"B{up_end + 3}"
         ws.add_chart(ch)
         ch2 = BarChart()
         ch2.type, ch2.title = "bar", "Spending by category (this month)"
-        ch2.add_data(Reference(ws, min_col=11, min_row=7, max_row=17), titles_from_data=True)
-        ch2.set_categories(Reference(ws, min_col=10, min_row=8, max_row=17))
-        ch2.legend = None
+        ch2.add_data(Reference(ws, min_col=11, min_row=16, max_row=26), titles_from_data=True)
+        ch2.set_categories(Reference(ws, min_col=10, min_row=17, max_row=26))
+        style_chart(ch2, "Spending by category (this month)", ["D29A3A"], legend=False)
         ch2.height, ch2.width = 7.5, 13
-        ch2.anchor = f"J{up_end + 12}" if up_end + 12 > 38 else "J38"
+        ch2.anchor = "J47"
         ws.add_chart(ch2)
         ch3 = BarChart()
         ch3.type, ch3.title = "bar", "Savings goals (% complete)"
-        ch3.add_data(Reference(ws, min_col=13, min_row=21, max_row=31), titles_from_data=True)
-        ch3.set_categories(Reference(ws, min_col=10, min_row=22, max_row=31))
-        ch3.legend = None
+        ch3.add_data(Reference(ws, min_col=13, min_row=30, max_row=40), titles_from_data=True)
+        ch3.set_categories(Reference(ws, min_col=10, min_row=31, max_row=40))
+        style_chart(ch3, "Savings goals (% complete)", ["2E7D4F"], legend=False, fmt="0%")
         ch3.y_axis.scaling.max = 1
         ch3.height, ch3.width = 7.5, 17
         ch3.anchor = f"B{up_end + 19}"

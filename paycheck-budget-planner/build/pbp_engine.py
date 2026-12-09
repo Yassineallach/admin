@@ -14,6 +14,7 @@ from pbp_base import *  # noqa: F401,F403
 from pbp_core import Core
 from pbp_track import Track
 from pbp_views import Views
+import pbp_brand
 
 ORDER = VISIBLE + HIDDEN
 
@@ -40,6 +41,7 @@ class Planner(Core, Track, Views):
         self.build_annual()
         self.build_dashboard()
         self.build_start()
+        pbp_brand.brand(self.wb)
         for n in HIDDEN:
             self.ws[n].sheet_state = "hidden"
             self.protect(self.ws[n])
@@ -54,7 +56,9 @@ class Planner(Core, Track, Views):
 
 def build(data, path):
     wb = Planner(data).build()
+    layers = pbp_brand.add_sidebars(wb)
     wb.save(path)
+    pbp_brand.finish(path, layers)
     return path
 
 

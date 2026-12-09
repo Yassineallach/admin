@@ -81,7 +81,7 @@ class Track(Cells):
         ws["V5"].font = Font(bold=True)
         for j in range(12):
             c = gl(ci("V") + j)
-            h = self.head(ws, hr, ci("V") + j, None, 12)
+            h = self.head(ws, hr, ci("V") + j, None, 17)
             h.value = f"=INDEX(MonthLabels,{j + 1})"
             for i in range(BILL_N):
                 r = f + i
@@ -212,7 +212,7 @@ class Track(Cells):
         self.dv_num(ws, f"D{f}:E{l}")
         self.dv_date(ws, f"F{f}:F{l}")
         self.table(ws, "tblSavingsGoals", f"B{hr}:P{l}")
-        ws.conditional_formatting.add(f"L{f}:L{l}", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="70AD47"))
+        ws.conditional_formatting.add(f"L{f}:L{l}", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="2E7D4F"))
         ws["B5"] = "Total saved toward goals:"
         self.calc(ws["D5"], f"=SUM(J{f}:J{l})", MONEY, bold=True)
         ws["F5"] = "Total targets:"
@@ -278,25 +278,37 @@ class Track(Cells):
         self.dv_num(ws, f"I{f}:I{l}")
         self.table(ws, "tblDebts", f"B{hr}:T{l}")
         ws.conditional_formatting.add(f"O{f}:O{l}", FormulaRule(formula=[f'O{f}<>""'], fill=RED))
-        ws.conditional_formatting.add(f"M{f}:M{l}", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="5B9BD5"))
+        ws.conditional_formatting.add(f"M{f}:M{l}", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="D29A3A"))
         # summary
         tr = l + 1
         ws[f"B{tr}"] = "Total"
         ws[f"B{tr}"].font = Font(bold=True)
         for c in "DFGKLNT":
             self.calc(ws[f"{c}{tr}"], f"=SUM({c}{f}:{c}{l})", MONEY, bold=True)
-        s = [("B4", "Total starting balance", "D4", "=SUM(D{f}:D{l})", MONEY),
-             ("B5", "Total current balance (est.)", "D5", "=SUM(L{f}:L{l})", MONEY),
-             ("F4", "Total debt reduction", "H4", "=D4-D5", MONEY),
-             ("F5", "Monthly payment budget (minimums + extra)", "H5", f"={snow}!$B$2", MONEY),
-             ("J4", "Snowball: debt-free in (months)", "M4", f"={snow}!$B$3", None),
-             ("J5", "Avalanche: debt-free in (months)", "M5", f"={aval}!$B$3", None),
-             ("N4", "Snowball: total interest (est.)", "Q4", f"={snow}!$B$4", MONEY),
-             ("N5", "Avalanche: total interest (est.)", "Q5", f"={aval}!$B$4", MONEY),
-             ("R4", "Debt-free date (your method)", "T4", f'=IF(ISNUMBER(IF(LEFT(DebtStrategy,4)="Snow",M4,M5)),EDATE(PlanStart,IF(LEFT(DebtStrategy,4)="Snow",M4,M5)-1),"")', DATE)]
-        for lc, text, vc, fml, fmt in s:
-            ws[lc] = text
-            self.calc(ws[vc], fml.format(f=f, l=l), fmt, bold=True)
+        r0 = DEBT_SUM
+        self.kicker(ws, f"B{r0 - 1}", "Summary and payoff estimates", to_col=4)
+        rows = [("DebtTotalStart", "Total starting balance", "=SUM(D{f}:D{l})", MONEY),
+                ("DebtTotalCurrent", "Total current balance (est.)", "=SUM(L{f}:L{l})", MONEY),
+                ("DebtReduction", "Total debt reduction", "=D{a}-D{b}", MONEY),
+                ("DebtBudget", "Monthly payment budget (minimums + extra)", f"={snow}!$B$2", MONEY),
+                ("SnowMonths", "Snowball: months to debt-free", f"={snow}!$B$3", INT0),
+                ("AvalMonths", "Avalanche: months to debt-free", f"={aval}!$B$3", INT0),
+                ("SnowInterest", "Snowball: total interest (est.)", f"={snow}!$B$4", MONEY),
+                ("AvalInterest", "Avalanche: total interest (est.)", f"={aval}!$B$4", MONEY),
+                ("DebtFreeDate", "Debt-free date (your method, est.)",
+                 '=IF(ISNUMBER(IF(LEFT(DebtStrategy,4)="Snow",SnowMonths,AvalMonths)),EDATE(PlanStart,IF(LEFT(DebtStrategy,4)="Snow",SnowMonths,AvalMonths)-1),"")', DATE)]
+        for i, (nm, text, fml, fmt) in enumerate(rows):
+            r = r0 + i
+            ws[f"B{r}"] = text
+            self.calc(ws[f"D{r}"], fml.format(f=f, l=l, a=r0, b=r0 + 1), fmt, bold=True)
+            self.name(wb, nm, ref(S_DEBT, f"$D${r}"))
+        # the two figures people look for first, at the top
+        ws["B4"] = "Total current balance (est.)"
+        self.calc(ws["D4"], "=DebtTotalCurrent", MONEY, bold=True)
+        ws["B5"] = "Debt-free date (est.)"
+        self.calc(ws["D5"], "=DebtFreeDate", DATE, bold=True)
+        ws["F4"] = "Snowball vs avalanche and the assumptions are below the table."
+        ws["F4"].font = Font(italic=True, size=9)
         ws[f"B{tr + 2}"] = ("Estimates assume: the APR stays the same; interest is charged monthly (APR / 12) on the balance; you pay "
                             "the monthly payment budget every month (all minimums plus all extra payments); no new charges; when a "
                             "debt is paid off its payment moves to the next debt (snowball = smallest balance first, avalanche = "
@@ -304,9 +316,9 @@ class Track(Cells):
         ws[f"B{tr + 2}"].alignment = __import__("openpyxl").styles.Alignment(wrap_text=True, vertical="top")
         ws.merge_cells(f"B{tr + 2}:T{tr + 4}")
         ws.row_dimensions[tr + 2].height = 30
-        self.name(wb, "PlanStart", ref(S_DEBT, "$T$2"))
-        ws["R2"] = "Plan starts:"
-        self.calc(ws["T2"], "=EOMONTH(TODAY(),0)+1", DATE)
+        self.name(wb, "PlanStart", ref(S_DEBT, "$T$6"))
+        ws["R6"] = "Payoff plan starts:"
+        self.calc(ws["T6"], "=EOMONTH(TODAY(),0)+1", DATE)
         ws.freeze_panes = f"C{f}"
         self.protect(ws)
         self.build_plan(S_SNOW, "snow")

@@ -426,7 +426,7 @@ def check_debts(sc, wb, m):
             close(r["paid"], d[f"K{DEBT_FIRST + i}"].value) and close(r["cur"], d[f"L{DEBT_FIRST + i}"].value))
     start = sum(db["start"] for db in m.d.get("debts", []))
     cur = sum(r["cur"] for r in rows)
-    rec(sc, "Total debt reduction (start - current)", start - cur, d["H4"].value)
+    rec(sc, "Total debt reduction (start - current)", start - cur, d[f"D{DEBT_SUM + 2}"].value)
 
 
 def check_savings(sc, wb, m):

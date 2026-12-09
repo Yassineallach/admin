@@ -5,6 +5,7 @@ Usage: python pbp_docs.py   -> dist/*.pdf, Etsy_Listing_Copy.txt, Etsy_SEO.txt (
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from reportlab.lib import colors
@@ -16,14 +17,76 @@ from pbp_base import *  # noqa: F401,F403
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle  # noqa: E402  (after pbp_base: its Table is openpyxl's)
 
 OUT = Path(__file__).resolve().parent.parent / "dist"
-SS = getSampleStyleSheet()
-H1 = ParagraphStyle("h1", parent=SS["Heading1"], fontSize=18, spaceAfter=8)
-H2 = ParagraphStyle("h2", parent=SS["Heading2"], fontSize=13, spaceBefore=10, spaceAfter=4)
-H3 = ParagraphStyle("h3", parent=SS["Heading3"], fontSize=11, spaceBefore=6, spaceAfter=2)
-P = ParagraphStyle("p", parent=SS["BodyText"], fontSize=10, leading=13.5, spaceAfter=5)
-SMALL = ParagraphStyle("s", parent=P, fontSize=8.5, leading=11)
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "productivity-bundle" / "build"))
+import brand as BR  # noqa: E402
+import md_to_pdf  # noqa: E402,F401  (registers the Body (Inter) and Head (Fraunces) fonts)
+from brandimg import logo_rgba  # noqa: E402
+from reportlab.pdfbase import pdfmetrics  # noqa: E402
+from reportlab.platypus import Flowable, Image  # noqa: E402
+
+C_GREEN, C_BRASS, C_PAPER, C_INK, C_INK2, C_BORDER = (colors.HexColor("#" + h) for h in
+                                                      ("1F3D36", "D29A3A", "FAF7F2", "222222", "444444", "E6E1D8"))
+H1 = ParagraphStyle("h1", fontName="Head", fontSize=26, leading=31, textColor=C_GREEN, spaceAfter=6)
+H2 = ParagraphStyle("h2", fontName="Head", fontSize=15, leading=19, textColor=C_GREEN, spaceBefore=12, spaceAfter=5)
+H3 = ParagraphStyle("h3", fontName="Body-Bold", fontSize=10.5, leading=14, textColor=C_GREEN, spaceBefore=7, spaceAfter=2)
+KICK = ParagraphStyle("k", fontName="Body-Bold", fontSize=8, leading=11, textColor=C_BRASS, spaceAfter=3)
+P = ParagraphStyle("p", fontName="Body", fontSize=9.8, leading=14, textColor=C_INK, spaceAfter=5)
+SMALL = ParagraphStyle("s", parent=P, fontSize=8.3, leading=11, textColor=C_INK2)
 CELL = ParagraphStyle("c", parent=P, fontSize=8, leading=10, spaceAfter=0)
-CODE = ParagraphStyle("code", parent=P, fontName="Courier", fontSize=8, leading=10, backColor=colors.HexColor("#F2F2F2"))
+CELLH = ParagraphStyle("ch", parent=CELL, fontName="Body-Bold", textColor=C_PAPER)
+
+
+class Rule(Flowable):
+    """Brass double rule: thick, then thin."""
+    def __init__(self, width=70, em=24):
+        super().__init__()
+        self.w, self.em = width, em
+
+    def wrap(self, aw, ah):
+        return self.w, self.em * 0.25
+
+    def draw(self):
+        cv, e = self.canv, self.em
+        cv.setFillColor(C_BRASS)
+        cv.rect(0, e * 0.12, self.w, e * 0.075, stroke=0, fill=1)
+        cv.rect(0, e * 0.12 - 0.072 * e, self.w, e * 0.022, stroke=0, fill=1)
+
+
+_LOGO = None
+
+
+def cover(subtitle, intro=None):
+    """Logo, kicker, product name, brass rule, subtitle."""
+    global _LOGO
+    if _LOGO is None:
+        import tempfile
+        _LOGO = Path(tempfile.mkdtemp()) / "logo.png"
+        logo_rgba(1200).save(_LOGO)
+    from PIL import Image as PI
+    im = PI.open(_LOGO)
+    w = 2.0 * inch
+    out = [Image(str(_LOGO), width=w, height=w * im.height / im.width, hAlign="LEFT"), Spacer(1, 18),
+           Paragraph("&nbsp;&nbsp;&nbsp;".join("&nbsp;".join(w) for w in subtitle.upper().split()), KICK),
+           Paragraph("Paycheck Budget Planner", H1), Rule(90, 30), Spacer(1, 8)]
+    if intro:
+        out.append(Paragraph(intro, ParagraphStyle("i", parent=P, fontSize=11.5, leading=16)))
+    return out
+
+
+def shot(name, width=7.0 * inch, max_h=3.6 * inch):
+    """A real screenshot of the demo workbook in a thin border."""
+    from PIL import Image as PI
+    path = OUT / "screens" / f"{name}.png"
+    if not path.exists():
+        return Spacer(1, 1)
+    im = PI.open(path)
+    w = width
+    if w * im.height / im.width > max_h:
+        w = max_h * im.width / im.height
+    t = Table([[Image(str(path), width=w, height=w * im.height / im.width)]], colWidths=[w + 8])
+    t.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, C_BORDER), ("BACKGROUND", (0, 0), (-1, -1), colors.white),
+                           ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
+    return t
 
 
 def p(t, st=P):
@@ -31,17 +94,19 @@ def p(t, st=P):
 
 
 def bullets(items):
-    return [p("•&nbsp;&nbsp;" + t) for t in items]
+    return [p("<font color='#D29A3A'><b>&#8212;</b></font>&nbsp;&nbsp;" + t) for t in items]
 
 
 def table(rows, widths, head=True, size=8):
-    st = ParagraphStyle("t", parent=CELL, fontSize=size, leading=size + 2)
-    data = [[Paragraph(str(c), st) for c in r] for r in rows]
+    st = ParagraphStyle("t", parent=CELL, fontSize=size, leading=size + 2.2)
+    sh = ParagraphStyle("th", parent=CELLH, fontSize=size, leading=size + 2.2)
+    data = [[Paragraph(str(c), sh if (head and i == 0) else st) for c in r] for i, r in enumerate(rows)]
     t = Table(data, colWidths=widths, repeatRows=1 if head else 0)
-    style = [("GRID", (0, 0), (-1, -1), 0.4, colors.grey), ("VALIGN", (0, 0), (-1, -1), "TOP"),
-             ("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3)]
+    style = [("GRID", (0, 0), (-1, -1), 0.5, C_BORDER), ("BACKGROUND", (0, 0), (-1, -1), colors.white),
+             ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+             ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]
     if head:
-        style.append(("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#D9D9D9")))
+        style.append(("BACKGROUND", (0, 0), (-1, 0), C_GREEN))
     t.setStyle(TableStyle(style))
     return t
 
@@ -49,15 +114,29 @@ def table(rows, widths, head=True, size=8):
 def doc(name, story, title, land=False):
     size = landscape(LETTER) if land else LETTER
 
-    def footer(cv, d):
+    def page(cv, d):
         cv.saveState()
-        cv.setFont("Helvetica", 8)
-        cv.drawString(0.6 * inch, 0.45 * inch, f"Paycheck Budget Planner · {title}")
-        cv.drawRightString(size[0] - 0.6 * inch, 0.45 * inch, f"Page {d.page}")
+        cv.setFillColor(C_PAPER)
+        cv.rect(0, 0, size[0], size[1], stroke=0, fill=1)
+        if d.page > 1:
+            x, y, em = 0.7 * inch, 0.42 * inch, 10
+            cv.setFillColor(C_GREEN)
+            cv.setFont("Head", em)
+            cv.drawString(x, y, "Brass Ledger")
+            wd = pdfmetrics.stringWidth("Brass Ledger", "Head", em)
+            cv.setFillColor(C_BRASS)
+            cv.rect(x, y - 0.24 * em, wd, 0.075 * em, stroke=0, fill=1)
+            cv.rect(x, y - 0.24 * em - 0.072 * em, wd, 0.022 * em, stroke=0, fill=1)
+            cv.setFillColor(C_INK2)
+            cv.setFont("Body", 7.5)
+            cv.drawCentredString(size[0] / 2, 0.4 * inch, f"Paycheck Budget Planner · {title}")
+            cv.drawRightString(size[0] - 0.7 * inch, 0.4 * inch, f"Page {d.page}")
+            cv.setStrokeColor(C_BORDER)
+            cv.line(0.7 * inch, 0.62 * inch, size[0] - 0.7 * inch, 0.62 * inch)
         cv.restoreState()
     d = SimpleDocTemplate(str(OUT / name), pagesize=size, leftMargin=0.7 * inch, rightMargin=0.7 * inch,
-                          topMargin=0.7 * inch, bottomMargin=0.7 * inch, title=f"Paycheck Budget Planner: {title}", author="Brassledger")
-    d.build(story, onFirstPage=footer, onLaterPages=footer)
+                          topMargin=0.7 * inch, bottomMargin=0.85 * inch, title=f"Paycheck Budget Planner: {title}", author="Brass Ledger")
+    d.build(story, onFirstPage=page, onLaterPages=page)
     print("wrote", name)
 
 
@@ -87,7 +166,7 @@ SHEETS = [
 
 # ================================================================== USER GUIDE
 def user_guide():
-    s = [p("Paycheck Budget Planner", H1), p("User guide", H2),
+    s = [*cover("User guide", "Plan every paycheck, pay every bill on time, and see where your money goes."),
          p("This workbook plans your money paycheck by paycheck. You enter your setup once, then log real transactions as they "
            "happen. Every plan, total, status and chart is calculated from those two things. It runs in Microsoft Excel 2016 or "
            "later on Windows or Mac, with no macros."),
@@ -95,6 +174,7 @@ def user_guide():
          p("<b>Yellow cells</b> are for you. White cells are formulas and are locked so they cannot be overwritten by accident "
            "(Review &gt; Unprotect Sheet; there is no password)."),
          table([["Sheet", "What it is for"]] + [[a, b] for a, b in SHEETS], [1.6 * inch, 5.3 * inch]),
+         Spacer(1, 6), shot("dash_top"), p("The dashboard of the demo file.", SMALL),
          p("The golden rule: every real transaction is typed once, on EXPENSE TRACKER. The paycheck planner, monthly budget, "
            "bill status, savings goals, debt balances and dashboard all read from that list. You never type the same amount "
            "twice, so nothing is counted twice."),
@@ -169,12 +249,14 @@ def user_guide():
          p("<b>Planned left over</b> = Expected income - planned bills - planned variable spending - planned savings - planned "
            "debt payments. <b>Remaining balance</b> = Actual income - bills, subscriptions and variable expenses - savings (net) - "
            "debt payments. Status shows Upcoming, OK, Overspent, No income logged, or a check if custom dates are out of order."),
+         shot("planner_left", max_h=3.0 * inch), p("PAYCHECK PLANNER in the demo file: pay dates, the plan, and what each paycheck has left.", SMALL),
          p("4.2 Bills", H3),
          p("For each bill and each budget month the workbook decides whether a due date falls in that month, the due date (the day "
            "of the first due date, or the last day of shorter months), and the paycheck that covers it. A bill is <b>Paid</b> when "
            "Bill payments linked to it within the matching window (default 15 days either side of the due date) reach the share "
            "set on SETTINGS (default 50 %, so a variable electric bill still counts as paid). Each payment can only match one due "
            "date: the windows never overlap. Otherwise the status is Partly paid, Overdue, Autopay scheduled, Due soon or Upcoming."),
+         shot("bills_left", max_h=3.0 * inch), p("BILL TRACKER: next unpaid due date, status and the paycheck that covers it.", SMALL),
          p("4.3 Monthly budget and annual overview", H3),
          p("Budgeted income for a month = the expected income of the paychecks dated in that month (from PAYCHECK PLANNER, so a "
            "month with 3 biweekly paychecks has 3) + Monthly and Irregular sources. Actual figures are SUMIFS of EXPENSE TRACKER "
@@ -210,7 +292,7 @@ def user_guide():
 
 # ================================================================== QUICK START
 def quick_start():
-    s = [p("Paycheck Budget Planner", H1), p("Quick start", H2),
+    s = [*cover("Quick start"),
          p("Yellow cells are yours. Everything else calculates. Works in Excel 2016 or later (Windows and Mac). No macros."),
          p("Set up once (about 20 minutes)", H2),
          *[p(f"<b>{i}.</b> {t}") for i, t in enumerate([
@@ -252,7 +334,7 @@ def technical(results):
              ("Goals / debts / subs", "GoalNames, GoalCats, GoalTarget, GoalCurrent, GoalPct, DebtNames, DebtCats, DebtStart, DebtAPR, "
                                       "DebtMin, DebtExtra, DebtCurBal, PlanStart, SubNames, SubCats, SubMonthlyTotal"),
              ("Monthly budget grid", "GridM1 ... GridM12, GridDefault")]
-    s = [p("Paycheck Budget Planner", H1), p("Technical documentation", H2),
+    s = [*cover("Technical documentation"),
          p("Workbook built with Python (openpyxl). Every calculated cell is a formula; nothing is pasted as a value. No VBA, "
            "macros, external connections, Power Query, LAMBDA, LET, XLOOKUP, FILTER, SORT, UNIQUE or other dynamic-array "
            "functions, so it calculates the same in Excel 2016, 2019, 2021 and Microsoft 365. Functions used: SUMIFS, COUNTIFS, "
@@ -373,7 +455,7 @@ def research():
         name, url, price, rev, feat, freq, comp, diff, compl, gaps = c
         rows.append([i, f"{name}<br/><font size=6 color='#1F4E79'>{url}</font>", price, rev, feat, freq, comp, diff, compl, gaps])
     w = [0.25, 2.2, 0.65, 0.7, 1.35, 0.8, 0.7, 0.95, 0.9, 1.0]
-    s = [p("Paycheck Budget Planner", H1), p("Etsy market research report (December 2026)", H2),
+    s = [*cover("Etsy market research, December 2026"),
          p("Method and limits", H3),
          p(R.__doc__.replace("\n", " ")),
          p(f"{len(R.COMPETITORS)} listings were reviewed across the searched terms (paycheck budget planner, budget by paycheck, "
@@ -465,7 +547,7 @@ Instant digital download. No physical item is shipped. After purchase, download 
 PLEASE NOTE
 Calculations are estimates based on the numbers you enter. Debt payoff dates are estimates with the assumptions explained in the file. Not financial, tax or legal advice. For personal use; please don't resell or share the files.
 
-Designed by Brassledger with help from AI tools; the workbook was built and tested by the seller.
+Designed by Brass Ledger with help from AI tools; the workbook was built and tested by the seller.
 
 FEATURE LIST (short)
 - Weekly, biweekly, semi-monthly, monthly and custom pay schedules

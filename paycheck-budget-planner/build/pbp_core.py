@@ -11,9 +11,9 @@ from openpyxl.styles import Font, PatternFill
 
 from pbp_base import *  # noqa: F401,F403
 
-RED = PatternFill("solid", start_color="F8CBAD", end_color="F8CBAD")
-GREEN = PatternFill("solid", start_color="C6EFCE", end_color="C6EFCE")
-AMBER = PatternFill("solid", start_color="FFE699", end_color="FFE699")
+RED = PatternFill("solid", start_color="F8E1DE", end_color="F8E1DE")       # Brass Ledger negative tint
+GREEN = PatternFill("solid", start_color="E4EFE8", end_color="E4EFE8")     # positive tint
+AMBER = PatternFill("solid", start_color="F6EBD3", end_color="F6EBD3")     # brass tint
 
 
 def adj(x):
@@ -83,7 +83,7 @@ class Core(Cells):
         ws["E6"] = ('=IF(BudgetStart="","Enter a budget start date.",IF(AND(PayFreq="Semi-monthly",SemiDay1>=SemiDay2),'
                     '"Semi-monthly: the first payday must be earlier in the month than the second.",'
                     'IF(ExpPerPaycheck=0,"Add your take-home pay to Income sources (type Paycheck).","Setup looks complete.")))')
-        ws["E6"].font = Font(bold=True, color="C00000")
+        ws["E6"].font = Font(name="Inter", size=10, bold=True, color="B3261E")
         # ---------------- lists (Excel tables)
         r0 = LIST_HDR
         lists = [("B", ["Income source", "Type", "Expected amount", "Notes"], INC_N, "tblIncome", d["income"]),
@@ -285,8 +285,7 @@ class Core(Cells):
         ws, wb = self.ws[S_PAY], self.wb
         from openpyxl.utils import column_index_from_string as ci
         self.title(ws, "PAYCHECK PLANNER",
-                   "One row per paycheck. Dates come from SETTINGS (or type them in 'Custom date'). Planned = your plan; "
-                   "Actual = totals of EXPENSE TRACKER for that paycheck's period.")
+                   "One row per paycheck: the plan, then what actually happened. Dates come from SETTINGS.")
         ws["A3"] = ("Remaining balance = Actual income - bills, subscriptions and variable expenses - savings - debt payments. "
                     "Expected income, planned spending, savings and debt start from SETTINGS; type over any of them for one paycheck.")
         ws["A3"].font = Font(italic=True, size=9)
@@ -360,6 +359,9 @@ class Core(Cells):
         ws[f"U{r}"] = "Total"
         self.calc(ws[f"W{r}"], f"=SUM(W{hr + 1}:W{hr + DETAIL_N})", MONEY, bold=True)
         ws.freeze_panes = f"D{f}"
+        for n, (var, sav, debt) in self.data.get("plan_overrides", {}).items():
+            r = f + n - 1
+            ws[f"I{r}"], ws[f"J{r}"], ws[f"K{r}"] = var, sav, debt
         for i, (date, exp) in enumerate(self.data.get("pay_overrides", [])):
             if date:
                 ws[f"D{f + i}"] = date
