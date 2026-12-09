@@ -26,8 +26,9 @@ def blank():
 def demo():
     """A two-income household in 2026: biweekly pay, a side job, 10 bills, 4 subscriptions, 3 savings goals, 3 debts."""
     rnd = random.Random(2026)
-    d = dict(currency="$", start=D(2026, 1, 1), freq="Biweekly", anchor=D(2026, 1, 2), defvar=520, defsav=250, defdebt=150,
+    d = dict(currency="$", start=D(2026, 1, 1), freq="Biweekly", anchor=D(2026, 1, 2), defvar=600, defsav=450, defdebt=625, startcash=1850,
              income=[("Paycheck (take-home)", "Paycheck", 2150, "Net pay every other Friday"),
+                     ("Partner's paycheck (take-home)", "Paycheck", 1050, "Part-time, same Fridays"),
                      ("Side job (weekend tutoring)", "Irregular", 350, "Varies; about $350 a month")],
              expcats=[("Housing", "Fixed", 1450), ("Utilities", "Fixed", 210), ("Phone & internet", "Fixed", 155),
                       ("Insurance", "Fixed", 142), ("Transportation", "Variable", 220), ("Groceries", "Variable", 520),
@@ -35,9 +36,9 @@ def demo():
                       ("Childcare", "Fixed", 0), ("Personal care", "Variable", 45), ("Entertainment", "Variable", 60),
                       ("Subscriptions", "Fixed", 70), ("Gifts & donations", "Variable", 50), ("Pets", "Variable", 40),
                       ("Clothing", "Variable", 50), ("Education", "Fixed", 0), ("Miscellaneous", "Variable", 20)],
-             savcats=[("Emergency fund", 400), ("Vacation", 100), ("Car replacement", 0), ("Holidays & gifts", 0),
+             savcats=[("Emergency fund", 760), ("Vacation", 220), ("Car replacement", 0), ("Holidays & gifts", 0),
                       ("Retirement (extra)", 0)],
-             debtcats=[("Credit card", 225), ("Car loan", 385), ("Student loan", 220), ("Personal loan", 0), ("Medical debt", 0)],
+             debtcats=[("Credit card", 395), ("Car loan", 385), ("Student loan", 220), ("Personal loan", 0), ("Medical debt", 0)],
              paymethods=PAYMETHODS,
              grid=[("Utilities", 7, 240), ("Utilities", 8, 240)])
     d["bills"] = [
@@ -58,18 +59,18 @@ def demo():
                  dict(name="Gym membership", cost=35, freq="Monthly", first=D(2026, 1, 20), cat="Health & medical", method="Debit card", status="Active"),
                  dict(name="Cloud storage", cost=29.99, freq="Annually", first=D(2025, 11, 2), cat="Subscriptions", method="Credit card", status="Active"),
                  dict(name="Meal kit", cost=59.94, freq="Weekly", first=D(2026, 2, 2), cat="Groceries", method="Credit card", status="Cancelled")]
-    d["goals"] = [dict(name="Emergency fund (3 months)", cat="Emergency fund", target=9000, start=1800, date=D(2027, 6, 30)),
-                  dict(name="Summer vacation 2027", cat="Vacation", target=2400, start=0, date=D(2027, 5, 31)),
+    d["goals"] = [dict(name="Emergency fund (3 months)", cat="Emergency fund", target=15000, start=1800, date=D(2027, 12, 31)),
+                  dict(name="Summer vacation 2027", cat="Vacation", target=3500, start=0, date=D(2027, 5, 31)),
                   dict(name="Holiday gifts", cat="Holidays & gifts", target=600, start=0, date=D(2026, 12, 15))]
-    d["debts"] = [dict(name="Visa card", cat="Credit card", start=4200, apr=0.2449, min=95, extra=130, day=21),
-                  dict(name="Car loan", cat="Car loan", start=14800, apr=0.0689, min=385, extra=0, day=5),
+    d["debts"] = [dict(name="Visa card", cat="Credit card", start=4200, apr=0.2449, min=95, extra=300, day=21),
+                  dict(name="Car loan", cat="Car loan", start=14800, apr=0.0689, min=385, extra=0, day=15),
                   dict(name="Student loan", cat="Student loan", start=18500, apr=0.0505, min=220, extra=0, day=28)]
     for b in d["bills"]:
         b.setdefault("payfrom", "Auto (last paycheck before due date)")
     # the paycheck that pays the rent gets a lighter plan (as a real paycheck budget would)
     pays = [D(2026, 1, 2) + dt.timedelta(days=14 * k) for k in range(27)]
     rent_pc = {max(1, sum(1 for p in pays if p <= D(2026, mo, 1))) for mo in range(1, 13)}
-    d["plan_overrides"] = {n: ((300, 100, 0) if n in rent_pc else (600, 300, 250)) for n in range(1, 27)}
+    d["plan_overrides"] = {n: ((600, 450, 0) if n in rent_pc else (600, 450, 625)) for n in range(1, 27)}
     tx = []
 
     def add(date, desc, typ, amount, cat="", method="Checking account", linked="", notes=""):
@@ -80,9 +81,9 @@ def demo():
     while pay <= today:
         add(pay, "Paycheck", "Income", 2150 if pay < D(2026, 7, 1) else 2236, "Paycheck (take-home)",
             notes="3% raise from July" if pay == D(2026, 7, 10) else "")
-        add(pay, "Transfer to savings", "Savings", 200, linked="Emergency fund (3 months)", method="Checking account")
-        if pay >= D(2026, 6, 1):
-            add(pay + dt.timedelta(days=1), "Transfer to vacation fund", "Savings", 50, linked="Summer vacation 2027")
+        add(pay, "Partner's paycheck", "Income", 1050, "Partner's paycheck (take-home)")
+        add(pay, "Transfer to savings", "Savings", 350, linked="Emergency fund (3 months)", method="Checking account")
+        add(pay + dt.timedelta(days=1), "Transfer to vacation fund", "Savings", 100, linked="Summer vacation 2027")
         pay += dt.timedelta(days=14)
     m = D(2026, 1, 1)
     while m <= today:
@@ -100,9 +101,11 @@ def demo():
             import calendar
             due = D(y, mo, min(b["first"].day, calendar.monthrange(y, mo)[1]))
             if b["name"] == "Rent":
-                paid = due if (y, mo) == (2026, 1) else due - dt.timedelta(days=rnd.choice([1, 2, 3]))
+                cover = max([p for p in pays if p <= due] or [pays[0]])          # paid from the paycheck that covers it
+                paid = max(cover, due - dt.timedelta(days=rnd.choice([1, 2, 3])))
             else:
-                paid = due - dt.timedelta(days=rnd.choice([0, 1, 2, 4]))
+                cover = max([p for p in pays if p <= due] or [pays[0]])
+                paid = max(cover, due - dt.timedelta(days=rnd.choice([0, 1, 2, 4])))
             if paid > today:
                 continue
             if (y, mo) == (2026, 12) and b["name"] in ("Car insurance",):

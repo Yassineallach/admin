@@ -20,8 +20,9 @@ ORDER = VISIBLE + HIDDEN
 
 
 class Planner(Core, Track, Views):
-    def __init__(self, data):
+    def __init__(self, data, edition="excel"):
         self.data = data
+        self.edition = edition
         self.wb = Workbook()
         self.wb.remove(self.wb.active)
         self.ws = {n: self.wb.create_sheet(n) for n in ORDER}
@@ -54,11 +55,14 @@ class Planner(Core, Track, Views):
         return self.wb
 
 
-def build(data, path):
-    wb = Planner(data).build()
+def build(data, path, edition="excel"):
+    """Excel edition: drawn icon sidebar, Excel tables, data bars. Google Sheets edition: same formulas, text sidebar
+    links only (Sheets can't show drawn shapes), no tables or data bars."""
+    wb = Planner(data, edition).build()
     layers = pbp_brand.add_sidebars(wb)
     wb.save(path)
-    pbp_brand.finish(path, layers)
+    if edition == "excel":
+        pbp_brand.finish(path, layers)
     return path
 
 
@@ -67,3 +71,5 @@ if __name__ == "__main__":
     out.mkdir(parents=True, exist_ok=True)
     print(build(pbp_data.blank(), out / "Paycheck_Budget_Planner.xlsx"))
     print(build(pbp_data.demo(), out / "Paycheck_Budget_Planner_Demo.xlsx"))
+    print(build(pbp_data.blank(), out / "Paycheck_Budget_Planner_GoogleSheets.xlsx", "gsheets"))
+    print(build(pbp_data.demo(), out / "Paycheck_Budget_Planner_Demo_GoogleSheets.xlsx", "gsheets"))

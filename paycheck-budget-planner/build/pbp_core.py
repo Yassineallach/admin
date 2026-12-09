@@ -45,6 +45,7 @@ class Core(Cells):
             (23, "Bill payment matching window (days)", "BillGrace", d.get("grace", 15), INT0, "A payment up to this many days before or after a due date counts for that bill."),
             (24, "'Due soon' means due within (days)", "DueSoonDays", d.get("duesoon", 7), INT0, ""),
             (25, "Show upcoming bills for the next (days)", "UpcomingDays", d.get("upcoming", 30), INT0, ""),
+            (28, "Cash in your account on the budget start date", "StartCash", d.get("startcash"), MONEY, "Your checking balance that day. PAYCHECK PLANNER carries it forward paycheck by paycheck."),
             (27, "A bill counts as paid when at least this share is paid", "PaidShare", d.get("paidshare", 0.5), PCT, "For bills that vary (electric, water). Less than this = Partly paid."),
             (26, "Debt payoff method", "DebtStrategy", d.get("strategy", STRATEGIES[0]), None, "Used for payoff dates on DEBT TRACKER. Both methods are compared there."),
         ]
@@ -68,6 +69,7 @@ class Core(Cells):
         self.dv_num(ws, "C23:C25", 0, 366, "whole", "Enter a number of days.")
         self.dv_list(ws, "C26", '"' + ",".join(STRATEGIES) + '"')
         self.dv_num(ws, "C27", 0.01, 1, msg="Enter a percentage from 1% to 100%.")
+        self.dv_num(ws, "C28", -1e9, 1e9, msg="Enter your account balance (negative if overdrawn).")
         calcs = [(6, "Budget year", '=TEXT(BudgetMonth1,"mmm yyyy")&" to "&TEXT(BudgetEnd,"mmm yyyy")', None),
                  (7, "First budget month", "=DATE(YEAR(BudgetStart),MONTH(BudgetStart),1)", DATE),
                  (8, "Last day of the budget year", "=EDATE(BudgetMonth1,12)-1", DATE),
@@ -279,7 +281,8 @@ class Core(Cells):
                 ("I", "Planned variable spending", 12), ("J", "Planned savings", 12), ("K", "Planned debt payments", 12),
                 ("L", "Planned left over", 12), ("M", "Actual income", 12), ("N", "Bills and subscriptions paid", 12),
                 ("O", "Variable expenses", 12), ("P", "Savings (net)", 12), ("Q", "Debt payments", 12),
-                ("R", "Remaining balance", 13), ("S", "Status", 16)]
+                ("R", "Remaining balance", 13), ("S", "Status", 16), ("T", "Carried in from last paycheck", 13),
+                ("U", "This paycheck (actual, or plan if not paid yet)", 14), ("V", "Cash on hand after", 13)]
 
     def build_planner(self):
         ws, wb = self.ws[S_PAY], self.wb
@@ -325,39 +328,45 @@ class Core(Cells):
             self.calc(ws[f"R{r}"], f'=IF(C{r}="","",M{r}-N{r}-O{r}-P{r}-Q{r})', MONEY, bold=True)
             prev = f"C{r - 1}" if i else '""'
             self.calc(ws[f"S{r}"], (f'=IF(C{r}="","",IF(AND({prev}<>"",C{r}<={prev}),"Check: dates out of order",'
-                                    f'IF(M{r}=0,IF(C{r}>TODAY(),"Upcoming","No income logged"),IF(R{r}<0,"Overspent","OK"))))'))
+                                    f'IF(V{r}<0,"Cash short",IF(M{r}=0,IF(C{r}>TODAY(),"Upcoming","No income logged"),IF(R{r}<0,"Overspent","OK")))))'))
+            carried = "N(StartCash)" if i == 0 else f"N(V{r - 1})"
+            self.calc(ws[f"T{r}"], f'=IF(C{r}="","",{carried})', MONEY)
+            self.calc(ws[f"U{r}"], f'=IF(C{r}="","",IF(AND(M{r}=0,C{r}>TODAY()),L{r},R{r}))', MONEY)
+            self.calc(ws[f"V{r}"], f'=IF(C{r}="","",T{r}+U{r})', MONEY, bold=True)
         self.name(wb, "PayNums", col_rng(S_PAY, "B", f, l))
         self.name(wb, "PayDates", col_rng(S_PAY, "C", f, l))
         self.name(wb, "PayMonth", col_rng(S_PAY, "F", f, l))
         self.name(wb, "PayExpected", col_rng(S_PAY, "G", f, l))
         self.name(wb, "PayPlannedBills", col_rng(S_PAY, "H", f, l))
+        self.name(wb, "PayCash", col_rng(S_PAY, "V", f, l))
         self.dv_date(ws, f"D{f}:D{l}")
         self.dv_num(ws, f"G{f}:K{l}")
         ws.conditional_formatting.add(f"R{f}:R{l}", CellIsRule(operator="lessThan", formula=["0"], fill=RED))
         ws.conditional_formatting.add(f"L{f}:L{l}", CellIsRule(operator="lessThan", formula=["0"], fill=RED))
-        ws.conditional_formatting.add(f"S{f}:S{l}", FormulaRule(formula=[f'OR(S{f}="Overspent",LEFT(S{f},5)="Check")'], fill=RED))
+        ws.conditional_formatting.add(f"S{f}:S{l}", FormulaRule(formula=[f'OR(S{f}="Overspent",S{f}="Cash short",LEFT(S{f},5)="Check")'], fill=RED))
+        ws.conditional_formatting.add(f"V{f}:V{l}", CellIsRule(operator="lessThan", formula=["0"], fill=RED))
         # totals
         tr = l + 1
         ws[f"B{tr}"] = "Total"
         ws[f"B{tr}"].font = Font(bold=True)
-        for c in "GHIJKLMNOPQR":
+        for c in "GHIJKLMNOPQRU":
             self.calc(ws[f"{c}{tr}"], f"=SUM({c}{f}:{c}{l})", MONEY, bold=True)
         # bills for the selected paycheck
-        ws["U7"] = "Bills assigned to the selected paycheck"
-        ws["U7"].font = Font(bold=True)
+        ws["X7"] = "Bills assigned to the selected paycheck"
+        ws["X7"].font = Font(bold=True)
         for j, (h, w) in enumerate([("Due date", 12), ("Bill", 24), ("Amount", 11), ("Status", 16)]):
-            self.head(ws, hr, 21 + j, h, w)
+            self.head(ws, hr, 24 + j, h, w)
         for k in range(1, DETAIL_N + 1):
             r = hr + k
             key = f"SMALL(OccDetailKey,{k})"
             row = f"MATCH({key},OccDetailKey,0)"
-            self.calc(ws[f"U{r}"], f'=IFERROR(INDEX(OccDue,{row}),"")', DATE)
-            self.calc(ws[f"V{r}"], f'=IFERROR(INDEX(OccName,{row}),"")')
-            self.calc(ws[f"W{r}"], f'=IFERROR(INDEX(OccAmount,{row}),"")', MONEY)
-            self.calc(ws[f"X{r}"], f'=IFERROR(INDEX(OccStatus,{row}),"")')
+            self.calc(ws[f"X{r}"], f'=IFERROR(INDEX(OccDue,{row}),"")', DATE)
+            self.calc(ws[f"Y{r}"], f'=IFERROR(INDEX(OccName,{row}),"")')
+            self.calc(ws[f"Z{r}"], f'=IFERROR(INDEX(OccAmount,{row}),"")', MONEY)
+            self.calc(ws[f"AA{r}"], f'=IFERROR(INDEX(OccStatus,{row}),"")')
         r = hr + DETAIL_N + 1
-        ws[f"U{r}"] = "Total"
-        self.calc(ws[f"W{r}"], f"=SUM(W{hr + 1}:W{hr + DETAIL_N})", MONEY, bold=True)
+        ws[f"X{r}"] = "Total"
+        self.calc(ws[f"Z{r}"], f"=SUM(Z{hr + 1}:Z{hr + DETAIL_N})", MONEY, bold=True)
         ws.freeze_panes = f"D{f}"
         for n, (var, sav, debt) in self.data.get("plan_overrides", {}).items():
             r = f + n - 1

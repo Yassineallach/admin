@@ -212,7 +212,7 @@ class Track(Cells):
         self.dv_num(ws, f"D{f}:E{l}")
         self.dv_date(ws, f"F{f}:F{l}")
         self.table(ws, "tblSavingsGoals", f"B{hr}:P{l}")
-        ws.conditional_formatting.add(f"L{f}:L{l}", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="2E7D4F"))
+        self.databar(ws, f"L{f}:L{l}", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="2E7D4F"))
         ws["B5"] = "Total saved toward goals:"
         self.calc(ws["D5"], f"=SUM(J{f}:J{l})", MONEY, bold=True)
         ws["F5"] = "Total targets:"
@@ -278,7 +278,7 @@ class Track(Cells):
         self.dv_num(ws, f"I{f}:I{l}")
         self.table(ws, "tblDebts", f"B{hr}:T{l}")
         ws.conditional_formatting.add(f"O{f}:O{l}", FormulaRule(formula=[f'O{f}<>""'], fill=RED))
-        ws.conditional_formatting.add(f"M{f}:M{l}", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="D29A3A"))
+        self.databar(ws, f"M{f}:M{l}", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="D29A3A"))
         # summary
         tr = l + 1
         ws[f"B{tr}"] = "Total"

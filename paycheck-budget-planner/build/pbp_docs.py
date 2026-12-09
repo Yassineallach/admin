@@ -168,10 +168,10 @@ SHEETS = [
 def user_guide():
     s = [*cover("User guide", "Plan every paycheck, pay every bill on time, and see where your money goes."),
          p("This workbook plans your money paycheck by paycheck. You enter your setup once, then log real transactions as they "
-           "happen. Every plan, total, status and chart is calculated from those two things. It runs in Microsoft Excel 2016 or "
-           "later on Windows or Mac, with no macros."),
+           "happen. Every plan, total, status and chart is calculated from those two things. There are two editions with the same "
+           "formulas: one for Microsoft Excel 2016 or later (Windows or Mac) and one for Google Sheets. No macros."),
          p("1. How the workbook is organised", H2),
-         p("<b>Yellow cells</b> are for you. White cells are formulas and are locked so they cannot be overwritten by accident "
+         p("<b>White cells with a border</b> are for you. Shaded cells are formulas and are locked so they cannot be overwritten by accident "
            "(Review &gt; Unprotect Sheet; there is no password)."),
          table([["Sheet", "What it is for"]] + [[a, b] for a, b in SHEETS], [1.6 * inch, 5.3 * inch]),
          Spacer(1, 6), shot("dash_top"), p("The dashboard of the demo file.", SMALL),
@@ -249,7 +249,11 @@ def user_guide():
          p("<b>Planned left over</b> = Expected income - planned bills - planned variable spending - planned savings - planned "
            "debt payments. <b>Remaining balance</b> = Actual income - bills, subscriptions and variable expenses - savings (net) - "
            "debt payments. Status shows Upcoming, OK, Overspent, No income logged, or a check if custom dates are out of order."),
-         shot("planner_left", max_h=3.0 * inch), p("PAYCHECK PLANNER in the demo file: pay dates, the plan, and what each paycheck has left.", SMALL),
+         shot("planner_cash", max_h=3.0 * inch), p("PAYCHECK PLANNER in the demo file: pay dates, plan, actual result and the cash carried from paycheck to paycheck.", SMALL),
+         p("<b>Cash on hand</b>: type the cash in your account on the start date (SETTINGS). Each paycheck row then shows the cash "
+           "carried in, that paycheck's result (the actual remaining balance once you're paid; the planned left over before), and "
+           "the cash on hand after it. The status says <b>Cash short</b> when the running total goes below zero, so you see a "
+           "tight paycheck weeks ahead. The dashboard shows today's estimate."),
          p("4.2 Bills", H3),
          p("For each bill and each budget month the workbook decides whether a due date falls in that month, the due date (the day "
            "of the first due date, or the last day of shorter months), and the paycheck that covers it. A bill is <b>Paid</b> when "
@@ -269,7 +273,15 @@ def user_guide():
            "<b>estimate</b>: fixed APR, interest charged monthly at APR/12, the monthly payment budget (all minimums + extra) paid "
            "every month, no new charges, and the payment of a paid-off debt rolls into the next one. Snowball pays the smallest "
            "balance first; avalanche pays the highest APR first. The plan starts next month and runs up to 30 years."),
-         p("5. Troubleshooting", H2),
+         p("5. Google Sheets edition", H2),
+         *bullets(["<b>Open it</b>: use the link in your download and choose File &gt; Make a copy. Or upload "
+                   "Paycheck_Budget_Planner_GoogleSheets.xlsx to Google Drive and choose File &gt; Save as Google Sheets.",
+                   "<b>Same formulas, same sheets.</b> Every calculation is identical to the Excel edition.",
+                   "<b>Differences</b>: the icon bar on the left is Excel-only (use the text links in column A or the tabs); data bars "
+                   "are not shown; locked cells show a warning instead of blocking the edit.",
+                   "<b>Speed</b>: Google Sheets recalculates the whole year after each change. Give it a second after typing.",
+                   "<b>Phone</b>: the Google Sheets app opens it, and EXPENSE TRACKER works for quick entries; setup is easier on a computer."]),
+         p("6. Troubleshooting", H2),
          *bullets(["<b>A transaction isn't counted</b>: read its Check column.",
                    "<b>A bill still shows Overdue</b>: the payment must be Type 'Bill', linked to that bill, and dated within the "
                    "matching window.",
@@ -282,7 +294,7 @@ def user_guide():
                    "Formulas &gt; Name Manager).",
                    "<b>New budget year</b>: save a copy, change the budget start date, delete last year's transactions. Your "
                    "lists, bills, goals, debts and subscriptions carry over."]),
-         p("6. Limits", H2),
+         p("7. Limits", H2),
          *bullets(["60 paychecks, 1,500 transactions, 50 bills, 20 savings goals, 15 debts, 30 subscriptions, 40 expense categories.",
                    "Bills repeat monthly, every 2 / 3 / 6 / 12 months, or once. Weekly or biweekly bills: add them to variable "
                    "spending or log them as Expenses.",
@@ -293,11 +305,12 @@ def user_guide():
 # ================================================================== QUICK START
 def quick_start():
     s = [*cover("Quick start"),
-         p("Yellow cells are yours. Everything else calculates. Works in Excel 2016 or later (Windows and Mac). No macros."),
+         p("White cells with a border are yours. Everything else calculates. Excel 2016 or later (Windows and Mac), or the "
+           "Google Sheets edition (File &gt; Make a copy from the link in your download). No macros."),
          p("Set up once (about 20 minutes)", H2),
          *[p(f"<b>{i}.</b> {t}") for i, t in enumerate([
              "<b>SETTINGS</b>: budget start date (any month), pay frequency, and your payday (a recent pay date for weekly or "
-             "biweekly; the two days for semi-monthly; the day for monthly).",
+             "biweekly; the two days for semi-monthly; the day for monthly). Add the cash in your account on the start date.",
              "<b>SETTINGS, Income sources</b>: your take-home pay per paycheck (type Paycheck), plus any other monthly income.",
              "<b>SETTINGS, Categories</b>: adjust the expense, savings and debt categories and type a monthly budget for each.",
              "<b>SETTINGS, Plan per paycheck</b>: how much of each paycheck goes to spending, savings and extra debt payments.",
@@ -425,7 +438,21 @@ def technical(results):
                    "Excel tables: tblIncome, tblExpenseCats, tblSavingsCats, tblDebtCats, tblPayMethods, tblTransactions, tblBills, "
                    "tblSavingsGoals, tblDebts, tblSubscriptions. Formulas use named fixed ranges (not structured references), which "
                    "keeps them identical across Excel versions and lets the test engine evaluate them."]),
-         p("6. Design decisions and alternatives", H2),
+         p("3.6 Cash carried between paychecks", H3),
+         p("PAYCHECK PLANNER T:V. Carried in = StartCash for paycheck 1, else the previous row's cash on hand. This paycheck = the "
+           "planned left over (L) while the pay date is in the future and no income is logged, else the actual remaining balance (R). "
+           "Cash on hand = carried in + this paycheck. Status 'Cash short' when it is below zero. Dashboard: INDEX(PayCash, the "
+           "latest paycheck on or before today).", P),
+         p("6. Editions", H2),
+         table([["", "Excel edition", "Google Sheets edition"],
+                ["Formulas", "Identical", "Identical"],
+                ["Sidebar", "Drawn icon bar + text links in column A", "Text links in column A (Sheets can't show drawn shapes)"],
+                ["Lists and logs", "Excel tables (filter buttons)", "Plain ranges (Sheets converts Excel tables unpredictably)"],
+                ["Progress bars", "Data bars", "Not shown (Sheets has no data bars); the percentages remain"],
+                ["Dropdowns", "Direct range references", "Direct range references"],
+                ["Protection", "Locked formula cells, no password", "Imported as protected ranges that warn before an edit"]],
+               [1.3 * inch, 2.8 * inch, 2.8 * inch]),
+         p("6b. Design decisions and alternatives", H2),
          table([["Requested", "Decision", "Why"],
                 ["Dynamic formulas where supported", "Not used", "Excel 2016/2019 lack dynamic arrays; buyers' most common complaint "
                                                                 "is templates that break in their Excel version. Sorted lists use SMALL/INDEX instead."],
@@ -491,11 +518,11 @@ def research():
 
 
 # ================================================================== LISTING TEXT
-TITLE = ("Paycheck Budget Planner Excel, Budget by Paycheck Spreadsheet, Biweekly Budget Template, Bill Tracker, "
-         "Debt Snowball, Savings Tracker")
+TITLE = ("Paycheck Budget Planner, Excel & Google Sheets, Budget by Paycheck Spreadsheet, Biweekly Budget, Bill Tracker, "
+         "Debt Snowball")
 TAGS = ["paycheck budget", "budget by paycheck", "biweekly budget", "excel budget", "budget spreadsheet", "bill tracker",
         "paycheck planner", "debt snowball", "savings tracker", "expense tracker", "semi monthly budget", "monthly budget",
-        "personal finance"]
+        "google sheets budget"]
 
 
 def listing_txt():
@@ -529,17 +556,19 @@ PAY SCHEDULES
 - Start in any month: your budget year doesn't have to begin in January
 
 WHY IT'S DIFFERENT
-- Built for Microsoft Excel: works in Excel 2016, 2019, 2021 and Microsoft 365 on Windows and Mac. No macros, no add-ons, no newer functions that break in older versions.
+- Excel and Google Sheets editions with the same formulas. The Excel edition works in Excel 2016, 2019, 2021 and Microsoft 365 on Windows and Mac: no macros, no add-ons, no newer functions that break in older versions.
+- Cash on hand carried from paycheck to paycheck, with a warning when a future paycheck will run short.
 - Enter each transaction once. Every total, status and chart comes from that list, so nothing is counted twice.
 - Formulas are locked so you can't break them by accident (no password, so you can still change anything).
 
 WHAT YOU GET
 - Paycheck_Budget_Planner.xlsx (blank, ready for your numbers, with common US categories)
 - Paycheck_Budget_Planner_Demo.xlsx (filled with a sample year so you can see every sheet working)
+- Google Sheets edition: a link to make your own copy (blank and demo)
 - User Guide (PDF) and Quick Start Guide (PDF)
 
 COMPATIBILITY
-Microsoft Excel 2016 or later, desktop (Windows or Mac). Not designed for Google Sheets, Numbers or the Excel mobile apps.
+Microsoft Excel 2016 or later, desktop (Windows or Mac), and Google Sheets (make a copy from the link in your download). The Google Sheets app on a phone works for quick entries; setup is easier on a computer. Not designed for Apple Numbers.
 
 HOW IT WORKS
 Instant digital download. No physical item is shipped. After purchase, download the files from your Etsy account (Purchases and reviews).
@@ -550,7 +579,9 @@ Calculations are estimates based on the numbers you enter. Debt payoff dates are
 Designed by Brass Ledger with help from AI tools; the workbook was built and tested by the seller.
 
 FEATURE LIST (short)
+- Excel and Google Sheets editions
 - Weekly, biweekly, semi-monthly, monthly and custom pay schedules
+- Cash on hand carried from paycheck to paycheck
 - Automatic pay dates and three-paycheck months
 - Bills assigned to paychecks automatically
 - Paid / due soon / overdue bill status
@@ -582,7 +613,7 @@ Type: Digital download · File types: XLSX, PDF · Designed by seller: Yes · Wh
 
 NOTES
 - Lead the title with the phrases buyers type ("paycheck budget", "budget by paycheck", "biweekly budget").
-- Mention "Excel" early: most competing listings are Google Sheets, and Excel buyers search for it.
+- Mention both "Excel" and "Google Sheets" early: buyers filter by the app they use.
 - Do not use competitors' shop names or trademarked terms in tags.
 """
     (OUT / "Etsy_SEO.txt").write_text(seo, encoding="utf-8")

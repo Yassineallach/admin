@@ -123,7 +123,7 @@ class Views(Cells):
             self.calc(ws[f"D{r + 1}"], f"=SUM(D{first}:D{r})", MONEY, bold=True)
             self.calc(ws[f"E{r + 1}"], f"=C{r + 1}-D{r + 1}", MONEY, bold=True)
             ws.conditional_formatting.add(f"E{first}:E{r + 1}", CellIsRule(operator="lessThan", formula=["0"], fill=RED))
-            ws.conditional_formatting.add(f"F{first}:F{r - 1}", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="D29A3A"))
+            self.databar(ws, f"F{first}:F{r - 1}", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="D29A3A"))
 
         def exp_budget(i, r):
             g = MB_GRID + i
@@ -264,8 +264,10 @@ class Views(Cells):
             self.calc(ws.cell(row=13, column=2 + j), fm, MONEY, bold=True)
         self.head(ws, 12, 7, "Savings rate")
         self.calc(ws["G13"], "=IFERROR(D13/B13,0)", PCT, bold=True)
-        brand_tiles(ws, 12, 13, 2, 7)
-        for rng in ("B8:G8", "B13:F13"):
+        self.head(ws, 12, 8, "Cash on hand now (est.)")
+        self.calc(ws["H13"], '=IFERROR(INDEX(PayCash,MAX(1,COUNTIF(PayDates,"<="&TODAY()))),0)', MONEY, bold=True)
+        brand_tiles(ws, 12, 13, 2, 8)
+        for rng in ("B8:G8", "B13:F13", "H13"):
             ws.conditional_formatting.add(rng, CellIsRule(operator="lessThan", formula=["0"], fill=RED,
                                                           font=Font(name="Inter", bold=True, color="B3261E")))
         # upcoming bills
@@ -330,7 +332,7 @@ class Views(Cells):
             self.calc(ws[f"K{r}"], f'=IF(J{r}="","",INDEX(GoalCurrent,{k}))', MONEY)
             self.calc(ws[f"L{r}"], f'=IF(J{r}="","",INDEX(GoalTarget,{k}))', MONEY)
             self.calc(ws[f"M{r}"], f'=IF(J{r}="","",INDEX(GoalPct,{k}))', PCT)
-        ws.conditional_formatting.add("M31:M40", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="2E7D4F"))
+        self.databar(ws, "M31:M40", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="2E7D4F"))
         ws["J42"] = "Debt"
         ws["J42"].font = Font(bold=True)
         ws["J43"], ws["J44"], ws["J45"] = "Current balance (est.)", "Debt reduction so far", "Debt-free date (est.)"
@@ -375,7 +377,8 @@ class Views(Cells):
         ws.column_dimensions["B"].width = 120
         ws["B1"] = "PAYCHECK BUDGET PLANNER"
         ws["B1"].font = Font(bold=True, size=16)
-        ws["B2"] = "Plan every paycheck, pay every bill on time, and see where your money goes. Brassledger."
+        ws["B2"] = ("Plan every paycheck, pay every bill on time, and see where your money goes."
+                    + ("  ·  Google Sheets edition" if self.edition != "excel" else "  ·  Excel edition"))
         ws["B2"].font = Font(italic=True)
         text = [
             ("HOW IT WORKS", None),
@@ -383,13 +386,16 @@ class Views(Cells):
             ("1. Setup: SETTINGS (once), then BILL TRACKER, SAVINGS TRACKER, DEBT TRACKER and SUBSCRIPTION TRACKER (one row per item).", None),
             ("2. Daily: EXPENSE TRACKER. Every real transaction goes here ONCE: pay received, bills paid, purchases, savings deposits, debt payments.", None),
             ("3. Results: PAYCHECK PLANNER, MONTHLY BUDGET, ANNUAL OVERVIEW and DASHBOARD calculate from the two above. You don't type totals anywhere.", None),
-            ("Yellow cells are for you. White cells are formulas and are locked (Review > Unprotect Sheet; there is no password).", None),
+            ("White cells with a border are for you. Shaded cells are formulas and are locked (Excel: Review > Unprotect Sheet; there is no password).", None),
+            ("Google Sheets: use the Google Sheets edition (File > Make a copy from the link in the guide). Locked cells show a warning before you change them. "
+             "The icon bar on the left appears in Excel only; in Google Sheets use the text links in column A or the tabs at the bottom.", None),
             ("", None),
             ("SETUP (about 20 minutes)", None),
             ("1. SETTINGS: currency, budget start date (any month), pay frequency and pay dates.", None),
             ("   Weekly or Biweekly: enter any recent payday; the schedule counts 7 or 14 days from it (so some months get 3 biweekly paychecks, handled automatically).", None),
             ("   Semi-monthly: enter the two days of the month you are paid (e.g. 15 and 31 = 15th and last day). Monthly: the payday. Choose what happens when it falls on a weekend.", None),
             ("   Custom or irregular pay: choose Custom and type each pay date in 'Custom date' on PAYCHECK PLANNER, and the expected amount in 'Expected income'.", None),
+            ("   Cash in your account on the start date: PAYCHECK PLANNER carries it forward, so you can see the cash you'll have after every paycheck.", None),
             ("2. SETTINGS lists: income sources (type Paycheck = take-home pay per paycheck; Monthly or Irregular = other income per month), expense, savings and debt categories with monthly budgets, payment methods.", None),
             ("3. SETTINGS 'Plan per paycheck': how much of each paycheck goes to variable spending, savings and extra debt payments. Change single paychecks on PAYCHECK PLANNER.", None),
             ("4. BILL TRACKER: each bill once, with amount, first due date and how often it repeats. Choose which paycheck pays it (Auto = the last paycheck before the due date).", None),
@@ -404,6 +410,7 @@ class Views(Cells):
             ("", None),
             ("AUTOMATIC CALCULATIONS", None),
             ("PAYCHECK PLANNER: Remaining balance = Actual income - bills, subscriptions and variable expenses - savings - debt payments, for each paycheck period.", None),
+            ("Cash on hand after each paycheck = what was carried in + that paycheck's result (the actual result once you're paid, the plan before). 'Cash short' warns you early.", None),
             ("Planned bills per paycheck come from BILL TRACKER; planned left over = expected income - planned bills - planned spending, savings and debt.", None),
             ("MONTHLY BUDGET: budget against actual by category for the month you pick; change one month's budget in the grid at the bottom.", None),
             ("BILL TRACKER: each bill's due dates for the 12 months, the paycheck that covers it, and Paid / Due soon / Overdue / Autopay scheduled.", None),
@@ -418,6 +425,7 @@ class Views(Cells):
             ("Pay dates look wrong: check the pay frequency and the payday fields on SETTINGS. For Custom, dates must be in order.", None),
             ("New budget year: save a copy, change the budget start date, and clear EXPENSE TRACKER. Setup lists carry over.", None),
             ("Totals look 0: Excel calculation may be Manual. Formulas > Calculation Options > Automatic.", None),
+            ("Google Sheets feels slow: it recalculates the whole year on every change; give it a second after typing. Desktop Excel is faster.", None),
             ("", None),
             ("Estimates only. Not financial, tax or legal advice.", None),
         ]

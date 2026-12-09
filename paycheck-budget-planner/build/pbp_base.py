@@ -157,10 +157,14 @@ class Cells:
         ws["A2"].value = sub
         ws.sheet_view.zoomScale = 100
 
+    edition = "excel"           # "excel" or "gsheets"
+
     def name(self, wb, nm, target):
         wb.defined_names[nm] = DefinedName(nm, attr_text=target)
+        self.__dict__.setdefault("_names", {})[nm] = target
 
     def dv_list(self, ws, rng, source, strict=True, prompt=None):
+        source = self.__dict__.get("_names", {}).get(source, source)   # direct range: works the same in Excel and Google Sheets
         v = DataValidation(type="list", formula1=source, allow_blank=True, showErrorMessage=strict,
                            errorTitle="Pick from the list", error="Choose a value from the dropdown list.")
         if prompt:
@@ -180,7 +184,13 @@ class Cells:
         ws.add_data_validation(v)
         v.add(rng)
 
+    def databar(self, ws, rng, rule):
+        if self.edition == "excel":             # Google Sheets has no data bars
+            ws.conditional_formatting.add(rng, rule)
+
     def table(self, ws, name, rng):
+        if self.edition != "excel":             # Google Sheets converts Excel tables unpredictably: plain ranges there
+            return
         t = Table(displayName=name, ref=rng)
         t.tableStyleInfo = TableStyleInfo(name="TableStyleLight1", showRowStripes=False)
         ws.add_table(t)

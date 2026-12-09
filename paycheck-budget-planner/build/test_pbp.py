@@ -345,6 +345,33 @@ def check_paycheck_actuals(sc, wb, m):
         "match", bad[:2] or "match", not bad)
 
 
+def check_carry(sc, wb, m):
+    """Cash on hand: start cash + each paycheck's result (actual, or the plan before the pay arrives)."""
+    p = wb[S_PAY]
+    d = m.d
+    occ = m.occurrences()
+    tx = [t for t in m.tx() if t["m"] > 0]
+    po = d.get("plan_overrides", {})
+    cash = d.get("startcash") or 0
+    bad = []
+    for i, pay in enumerate(m.pay):
+        n = i + 1
+        var, sav, debt = po.get(n, (d.get("defvar") or 0, d.get("defsav") or 0, d.get("defdebt") or 0))
+        planned_left = m.expected[i] - sum(o["amount"] for o in occ if o["pc"] == n) - var - sav - debt
+        mine = [t for t in tx if t["pc"] == n]
+        inc = sum(t["amount"] for t in mine if t["type"] == "Income")
+        rem = inc - sum(t["net"] for t in mine if t["grp"] in ("Spending", "Savings", "Debt"))
+        carried = cash
+        this = planned_left if (inc == 0 and pay > TODAY) else rem
+        cash = carried + this
+        got = [p[f"{c}{PAY_FIRST + i}"].value for c in "TUV"]
+        if not all(close(a, b) for a, b in zip((carried, this, cash), got)):
+            bad.append((n, (round(carried, 2), round(this, 2), round(cash, 2)), got))
+        if (p[f"S{PAY_FIRST + i}"].value == "Cash short") != (cash < 0):
+            bad.append((n, "Cash short flag", cash, p[f"S{PAY_FIRST + i}"].value))
+    rec(sc, f"Cash carried from paycheck to paycheck ({len(m.pay)} paychecks, ends at {cash:,.2f})", "match", bad[:2] or "match", not bad)
+
+
 def check_months(sc, wb, m):
     a = wb[S_ANN]
     tx = m.tx()
@@ -513,7 +540,8 @@ def scenario(n):
                     tx(D(yr, 1, 20), "Client invoice", "Income", 380, "Freelance"), tx(D(yr, 1, 25), "Cash gift", "Income", 100, "")]
         return "5. Multiple income sources", d, dict(dash=1, income_sources=True)
     if n == 6:
-        d = base(start=S, freq="Biweekly", anchor=D(yr, 1, 9), income=[("Paycheck (take-home)", "Paycheck", 1400, "")])
+        d = base(start=S, freq="Biweekly", anchor=D(yr, 1, 9), income=[("Paycheck (take-home)", "Paycheck", 1400, "")],
+                 startcash=5000)
         d["tx"] = [tx(D(yr, 1, 9), "Paycheck", "Income", 1400, "Paycheck (take-home)"), tx(D(yr, 1, 23), "Paycheck", "Income", 1400, "Paycheck (take-home)"),
                    tx(D(yr, 1, 10), "Rent", "Expense", 1650, "Housing"), tx(D(yr, 1, 12), "Car repair", "Expense", 900, "Transportation"),
                    tx(D(yr, 1, 24), "Groceries", "Expense", 310.55, "Groceries"), tx(D(yr, 1, 28), "Credit card", "Debt payment", 200, linked="Card"),
@@ -610,7 +638,7 @@ def scenario(n):
     raise ValueError(n)
 
 
-def run(n):
+def run(n, edition="excel"):
     title, d, opt = scenario(n)
     sc = title
     m = Model(d)
@@ -618,7 +646,9 @@ def run(n):
         # set the dashboard month by writing the label into the month cell after building
         pass
     p = TMP / f"s{n}.xlsx"
-    wb0 = Planner(d).build()
+    wb0 = Planner(d, edition).build()
+    if edition != "excel":
+        sc = title = f"[Google Sheets edition] {title}"
     if opt.get("dash"):
         wb0[S_DASH]["C4"] = f"=INDEX(MonthLabels,{opt['dash']})"
     wb0.save(p)
@@ -626,6 +656,7 @@ def run(n):
     check_common(sc, wb, info, m)
     check_paydates(sc, wb, m)
     check_paycheck_actuals(sc, wb, m)
+    check_carry(sc, wb, m)
     check_months(sc, wb, m)
     if d.get("bills"):
         occ = check_bills(sc, wb, m)
@@ -706,20 +737,21 @@ def run(n):
     # subscriptions (demo-like check on scenario 7)
     if n == 7:
         pass
-    shutil.copy(p, OUT / f"scenario_{n:02d}.xlsx")
+    shutil.copy(p, OUT / (f"scenario_{n:02d}.xlsx" if edition == "excel" else f"scenario_{n:02d}_googlesheets.xlsx"))
 
 
-def subs_and_demo():
+def subs_and_demo(edition="excel"):
     """The demo file: subscriptions next date, savings, debts, bills against the model."""
     d = pbp_data.demo()
-    sc = "Demo workbook"
+    sc = "Demo workbook" + (" [Google Sheets edition]" if edition != "excel" else "")
     m = Model(d)
     p = TMP / "demo.xlsx"
-    Planner(d).build().save(p)
+    Planner(d, edition).build().save(p)
     p, wb, info = recalc(p)
     check_common(sc, wb, info, m)
     check_paydates(sc, wb, m)
     check_paycheck_actuals(sc, wb, m)
+    check_carry(sc, wb, m)
     check_months(sc, wb, m)
     check_bills(sc, wb, m)
     check_debts(sc, wb, m)
@@ -780,6 +812,10 @@ if __name__ == "__main__":
         print(f"scenario {n} done", flush=True)
     if not sys.argv[1:]:
         subs_and_demo()
+        subs_and_demo("gsheets")
+        for n in (2, 10, 13, 15):                      # the Google Sheets edition on the pay schedules and bills
+            run(n, "gsheets")
+            print(f"gsheets scenario {n} done", flush=True)
     write_results()
     ok = sum(r[4] for r in RESULTS)
     for sc, name, exp, got, good in RESULTS:

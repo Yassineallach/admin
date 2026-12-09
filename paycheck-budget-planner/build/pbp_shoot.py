@@ -28,6 +28,7 @@ SHOTS = {
     "dash_full": (S_DASH, "A1:M62", [], 2600, "portrait"),
     "planner": (S_PAY, "A1:S24", [], 3000, "landscape"),
     "planner_left": (S_PAY, "A1:L24", ["F"], 2400, "landscape"),
+    "planner_cash": (S_PAY, "A1:V24", ["D", "F", "I", "J", "K", "N", "O", "P", "Q"], 2600, "landscape"),
     "planner_bills": (S_PAY, "T7:X12", [], 1400, "landscape"),
     "bills": (S_BILL, "A1:AG19", ["E", "G", "H", "K", "P", "Q", "R", "S", "T"], 3200, "landscape"),
     "bills_left": (S_BILL, "A1:O19", ["E", "G", "H", "K"], 2400, "landscape"),
