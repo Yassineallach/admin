@@ -22,7 +22,7 @@ class Views(Cells):
         ws, wb = self.ws[S_MB], self.wb
         self.title(ws, "MONTHLY BUDGET", "Budget against actual for the month you pick. Budgets come from SETTINGS (change one "
                                          "month in the grid at the bottom); actuals come from EXPENSE TRACKER.")
-        for col, w in zip("ABCDEFGHIJKLMNOP", [3, 30, 14, 14, 14, 14, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12]):
+        for col, w in zip("ABCDEFGHIJKLMNOP", [3, 46, 14, 14, 14, 14, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12]):
             ws.column_dimensions[col].width = w
         ws["B4"] = "Budget month"
         ws["B4"].font = Font(bold=True)
@@ -190,7 +190,7 @@ class Views(Cells):
     def build_dashboard(self):
         ws, wb = self.ws[S_DASH], self.wb
         self.title(ws, "DASHBOARD", "Everything here updates from your entries. Pick a month to see it.")
-        for col, w in zip("ABCDEFGHIJKLMNOP", [3, 26, 15, 15, 15, 15, 15, 15, 3, 24, 13, 13, 13, 13, 3, 3]):
+        for col, w in zip("ABCDEFGHIJKLMNOP", [3, 26, 15, 15, 19, 12, 15, 15, 3, 28, 13, 13, 13, 13, 3, 3]):
             ws.column_dimensions[col].width = w
         ws["B4"] = "Month"
         ws["B4"].font = Font(bold=True)
@@ -216,6 +216,8 @@ class Views(Cells):
             self.head(ws, 7, c, lab)
             self.calc(ws.cell(row=8, column=c), fm, fmt, bold=True)
         self.head(ws, 7, 8, "Savings rate")
+        for rr in (7, 12, 16, 21):
+            ws.row_dimensions[rr].height = 32
         self.calc(ws["H8"], f'=IFERROR({ann("H")}/{ann("E")},0)', PCT, bold=True)
         ws["B9"] = ("Monthly budget balance = budgeted income - budgeted expenses, savings and debt payments "
                     "(what your plan leaves unassigned).")

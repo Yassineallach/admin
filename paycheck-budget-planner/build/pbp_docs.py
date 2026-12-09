@@ -11,10 +11,9 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import LETTER, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
-from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-
 import pbp_research as R
 from pbp_base import *  # noqa: F401,F403
+from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle  # noqa: E402  (after pbp_base: its Table is openpyxl's)
 
 OUT = Path(__file__).resolve().parent.parent / "dist"
 SS = getSampleStyleSheet()

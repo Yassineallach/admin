@@ -28,7 +28,7 @@ class Core(Cells):
         ws, wb, d = self.ws[S_SET], self.wb, self.data
         self.title(ws, "SETTINGS", "Set these once. Yellow cells are yours; everything else calculates. Keep each list "
                                    "without blank rows in the middle.")
-        for col, w in zip("ABCDEFGHIJKLMNOPQ", [3, 38, 22, 3, 60, 3, 28, 14, 14, 3, 24, 14, 3, 24, 14, 3, 22]):
+        for col, w in zip("ABCDEFGHIJKLMNOPQ", [3, 58, 34, 14, 60, 3, 28, 14, 14, 3, 24, 16, 3, 24, 16, 3, 22]):
             ws.column_dimensions[col].width = w
         rows = [
             (4, "Currency symbol", "Currency", d["currency"], None, "Shown in headings and totals. Pick or type your own."),
@@ -208,10 +208,10 @@ class Core(Cells):
 
     # ============================================================ EXPENSE TRACKER (ledger)
     TX_COLS = [("B", "Date", 12, "in", DATE), ("C", "Description", 30, "in", None), ("D", "Type", 18, "in", None),
-               ("E", "Category", 22, "in", None), ("F", "Amount", 12, "in", MONEY), ("G", "Payment method", 16, "in", None),
+               ("E", "Category", 27, "in", None), ("F", "Amount", 12, "in", MONEY), ("G", "Payment method", 18, "in", None),
                ("H", "Bill / goal / debt / subscription", 26, "in", None), ("I", "Paycheck # (optional)", 11, "in", INT0),
                ("J", "Notes", 24, "in", None), ("K", "ID", 8, "calc", None), ("L", "Paycheck #", 10, "calc", INT0),
-               ("M", "Budget month #", 10, "calc", INT0), ("N", "Category used", 22, "calc", None),
+               ("M", "Budget month #", 10, "calc", INT0), ("N", "Category used", 27, "calc", None),
                ("O", "Group", 10, "calc", None), ("P", "Net amount", 12, "calc", MONEY), ("Q", "Check", 30, "calc", None)]
 
     def build_tx(self):
@@ -295,7 +295,7 @@ class Core(Cells):
         self.dv_num(ws, "E5", 1, PAY_N, "whole", f"Enter a paycheck number from 1 to {PAY_N}.")
         self.name(wb, "SelPaycheck", ref(S_PAY, "$E$5"))
         ws["G5"] = "Next paycheck:"
-        self.calc(ws["H5"], '=IFERROR(INDEX(PayDates,COUNTIF(PayDates,"<="&TODAY())+1),"")', DATE, bold=True)
+        self.calc(ws["I5"], '=IFERROR(INDEX(PayDates,COUNTIF(PayDates,"<="&TODAY())+1),"")', DATE, bold=True)
         hr = PAY_FIRST - 1
         for col, h, w in self.PAY_COLS:
             self.head(ws, hr, ci(col), h, w)

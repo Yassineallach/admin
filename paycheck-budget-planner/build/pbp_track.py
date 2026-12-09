@@ -31,8 +31,8 @@ class Track(Cells):
     # ============================================================ BILL TRACKER
     BILL_COLS = [("B", "Bill name", 24, "in", None), ("C", "Category", 20, "in", None), ("D", "Amount", 11, "in", MONEY),
                  ("E", "First due date", 12, "in", DATE), ("F", "Repeats", 14, "in", None), ("G", "End date (optional)", 12, "in", DATE),
-                 ("H", "Payment method", 14, "in", None), ("I", "Pay it from", 24, "in", None), ("J", "Autopay", 8, "in", None),
-                 ("K", "Notes", 18, "in", None), ("L", "Next unpaid due date", 12, "calc", DATE), ("M", "Status", 16, "calc", None),
+                 ("H", "Payment method", 18, "in", None), ("I", "Pay it from", 35, "in", None), ("J", "Autopay", 8, "in", None),
+                 ("K", "Notes", 18, "in", None), ("L", "Next unpaid due date", 12, "calc", DATE), ("M", "Status", 19, "calc", None),
                  ("N", "Paycheck #", 9, "calc", INT0), ("O", "Paycheck date", 12, "calc", DATE),
                  ("P", "Paid this budget year", 12, "calc", MONEY), ("Q", "Payments logged", 9, "calc", INT0),
                  ("R", "Overdue now", 9, "calc", INT0), ("S", "Monthly equivalent", 11, "calc", MONEY),
