@@ -45,3 +45,4 @@ owner-operator-cost-per-mile/build/__pycache__/
 # Paycheck Budget Planner deliverables (sent directly, rebuilt by the build scripts)
 paycheck-budget-planner/dist/
 paycheck-budget-planner/build/__pycache__/
+paycheck-budget-planner/*.zip
