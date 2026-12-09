@@ -140,7 +140,7 @@ def compat():
 
 def receive():
     img = canvas()
-    y = head(img, "What you receive", "Excel and Google Sheets, plus guides.", max_w=1600) + 80
+    y = head(img, "What you receive", "Two editions and two guides.", max_w=1600) + 80
     d = ImageDraw.Draw(img)
     files = [("Paycheck_Budget_Planner.xlsx", "Blank, ready for your numbers"),
              ("Paycheck_Budget_Planner_Demo.xlsx", "A full sample year to explore"),
