@@ -118,7 +118,7 @@ def compat():
     img = canvas()
     y = head(img, "Compatibility", "Excel or Google Sheets.") + 80
     rows = [("Yes", POS, "Excel 2016, 2019, 2021, Microsoft 365", "Windows and Mac desktop. No macros, no add-ons."),
-            ("Yes", POS, "Google Sheets", "Its own edition with the same formulas: make a copy from the link."),
+            ("Yes", POS, "Google Sheets", "Its own edition with the same formulas. Upload it to Google Drive."),
             ("Locked", INK2, "Formulas protected", "No password: you can still unlock and change anything."),
             ("Phone", INK2, "Google Sheets app", "Fine for quick entries; set it up on a computer."),
             ("Digital", INK2, "Instant download", "No physical item is shipped.")]
@@ -144,7 +144,7 @@ def receive():
     d = ImageDraw.Draw(img)
     files = [("Paycheck_Budget_Planner.xlsx", "Blank, ready for your numbers"),
              ("Paycheck_Budget_Planner_Demo.xlsx", "A full sample year to explore"),
-             ("Google Sheets edition", "A link to make your own copy (blank and demo)"),
+             ("Google Sheets edition", "Its own .xlsx files, blank and demo"),
              ("User_Guide.pdf", "Every sheet explained"),
              ("Quick_Start_Guide.pdf", "Set up in about 20 minutes")]
     for i, (name, note) in enumerate(files):

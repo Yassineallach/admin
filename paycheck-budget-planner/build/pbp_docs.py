@@ -274,8 +274,8 @@ def user_guide():
            "every month, no new charges, and the payment of a paid-off debt rolls into the next one. Snowball pays the smallest "
            "balance first; avalanche pays the highest APR first. The plan starts next month and runs up to 30 years."),
          p("5. Google Sheets edition", H2),
-         *bullets(["<b>Open it</b>: use the link in your download and choose File &gt; Make a copy. Or upload "
-                   "Paycheck_Budget_Planner_GoogleSheets.xlsx to Google Drive and choose File &gt; Save as Google Sheets.",
+         *bullets(["<b>Open it</b>: upload Paycheck_Budget_Planner_GoogleSheets.xlsx (or the Demo file) to Google Drive, open it, and "
+                   "choose File &gt; Save as Google Sheets. If START_HERE.pdf has a copy link, you can open that and choose Make a copy instead.",
                    "<b>Same formulas, same sheets.</b> Every calculation is identical to the Excel edition.",
                    "<b>Differences</b>: the icon bar on the left is Excel-only (use the text links in column A or the tabs); data bars "
                    "are not shown; locked cells show a warning instead of blocking the edit.",
@@ -306,7 +306,7 @@ def user_guide():
 def quick_start():
     s = [*cover("Quick start"),
          p("White cells with a border are yours. Everything else calculates. Excel 2016 or later (Windows and Mac), or the "
-           "Google Sheets edition (File &gt; Make a copy from the link in your download). No macros."),
+           "Google Sheets edition (upload the GoogleSheets file to Google Drive and save it as a Google Sheet). No macros."),
          p("Set up once (about 20 minutes)", H2),
          *[p(f"<b>{i}.</b> {t}") for i, t in enumerate([
              "<b>SETTINGS</b>: budget start date (any month), pay frequency, and your payday (a recent pay date for weekly or "
@@ -532,7 +532,15 @@ def listing_txt():
 {TITLE}
 
 DESCRIPTION
-Plan every paycheck before it arrives: which bills it has to cover, what's left for groceries and gas, and how much goes to savings and debt.
+{description()}
+FEATURE LIST (short)
+{FEATURES}"""
+    (OUT / "Etsy_Listing_Copy.txt").write_text(copy, encoding="utf-8")
+    _seo()
+
+
+def description():
+    return """Plan every paycheck before it arrives: which bills it has to cover, what's left for groceries and gas, and how much goes to savings and debt.
 
 The Paycheck Budget Planner is an Excel workbook that builds your real pay schedule for you (weekly, biweekly, semi-monthly, monthly or custom), assigns each bill to the paycheck that pays it, and tracks every dollar from one simple transaction list. Months with three biweekly paychecks are handled automatically.
 
@@ -564,11 +572,11 @@ WHY IT'S DIFFERENT
 WHAT YOU GET
 - Paycheck_Budget_Planner.xlsx (blank, ready for your numbers, with common US categories)
 - Paycheck_Budget_Planner_Demo.xlsx (filled with a sample year so you can see every sheet working)
-- Google Sheets edition: a link to make your own copy (blank and demo)
-- User Guide (PDF) and Quick Start Guide (PDF)
+- Paycheck_Budget_Planner_GoogleSheets.xlsx and _Demo_GoogleSheets.xlsx (the Google Sheets edition, blank and demo)
+- User Guide (PDF), Quick Start Guide (PDF) and a Start Here page
 
 COMPATIBILITY
-Microsoft Excel 2016 or later, desktop (Windows or Mac), and Google Sheets (make a copy from the link in your download). The Google Sheets app on a phone works for quick entries; setup is easier on a computer. Not designed for Apple Numbers.
+Microsoft Excel 2016 or later, desktop (Windows or Mac), and Google Sheets (upload the Google Sheets file to Google Drive; a free Google account is enough). The Google Sheets app on a phone works for quick entries; setup is easier on a computer. Not designed for Apple Numbers.
 
 HOW IT WORKS
 Instant digital download. No physical item is shipped. After purchase, download the files from your Etsy account (Purchases and reviews).
@@ -577,9 +585,10 @@ PLEASE NOTE
 Calculations are estimates based on the numbers you enter. Debt payoff dates are estimates with the assumptions explained in the file. Not financial, tax or legal advice. For personal use; please don't resell or share the files.
 
 Designed by Brass Ledger with help from AI tools; the workbook was built and tested by the seller.
+"""
 
-FEATURE LIST (short)
-- Excel and Google Sheets editions
+
+FEATURES = """- Excel and Google Sheets editions
 - Weekly, biweekly, semi-monthly, monthly and custom pay schedules
 - Cash on hand carried from paycheck to paycheck
 - Automatic pay dates and three-paycheck months
@@ -591,7 +600,9 @@ FEATURE LIST (short)
 - Annual overview and dashboard with charts
 - Excel 2016+ desktop, no macros
 """
-    (OUT / "Etsy_Listing_Copy.txt").write_text(copy, encoding="utf-8")
+
+
+def _seo():
     seo = f"""ETSY TAGS (13, each 20 characters or fewer)
 {chr(10).join(f"{i + 1}. {t} ({len(t)})" for i, t in enumerate(TAGS))}
 
