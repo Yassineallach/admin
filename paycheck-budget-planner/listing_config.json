@@ -1,0 +1,5 @@
+{
+  "_help": "Paste your Google Sheets 'make a copy' links (ending in /copy), then run: python build/pbp_listing.py",
+  "google_sheets_blank_copy_link": "",
+  "google_sheets_demo_copy_link": ""
+}
