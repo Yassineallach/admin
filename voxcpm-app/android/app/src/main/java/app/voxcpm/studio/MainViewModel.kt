@@ -164,12 +164,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun api() = VoxApi(settings.serverUrl, settings.apiKey)
 
-    fun saveSettings() {
+    /** Saves the server fields as they are typed or pasted, so Generate always uses what is shown. */
+    fun persistSettings() {
         val newUrl = serverUrl.trim().trimEnd('/')
-        if (newUrl != settings.serverUrl) settings.secPerChar = 0f // different server, different speed
+        if (newUrl != settings.serverUrl) {
+            settings.secPerChar = 0f // different server, different speed
+            connectionStatus = null
+        }
         settings.serverUrl = serverUrl
         settings.apiKey = apiKey
-        serverUrl = settings.serverUrl
+    }
+
+    fun saveSettings() {
+        persistSettings()
+        serverUrl = settings.serverUrl // show the cleaned-up address
     }
 
     fun testConnection() {

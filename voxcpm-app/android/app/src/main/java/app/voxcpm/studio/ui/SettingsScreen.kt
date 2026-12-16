@@ -186,13 +186,19 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         )
         OutlinedTextField(
             value = vm.serverUrl,
-            onValueChange = { vm.serverUrl = it },
+            onValueChange = { vm.serverUrl = it; vm.persistSettings() },
             label = { Text("Server URL") },
             placeholder = { Text("http://192.168.1.20:8000") },
             singleLine = true,
             trailingIcon = {
                 TextButton(onClick = {
-                    clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let { vm.serverUrl = it }
+                    val copied = clipboard.getText()?.text.orEmpty()
+                    // Takes the address out of a copied line such as "Server URL for the app: https://…".
+                    val url = Regex("""https?://\S+""").find(copied)?.value ?: copied.trim()
+                    if (url.isNotEmpty()) {
+                        vm.serverUrl = url
+                        vm.saveSettings()
+                    }
                 }) { Text("Paste") }
             },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -200,7 +206,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         )
         OutlinedTextField(
             value = vm.apiKey,
-            onValueChange = { vm.apiKey = it },
+            onValueChange = { vm.apiKey = it; vm.persistSettings() },
             label = { Text("API key (optional)") },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),

@@ -1,15 +1,19 @@
 package app.voxcpm.studio.data
 
 import okhttp3.Call
+import okhttp3.Dns
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.Response
+import okhttp3.dnsoverhttps.DnsOverHttps
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -40,10 +44,36 @@ data class TtsResult(val seed: Int?, val durationSec: Float?, val generationSec:
 
 class VoxApiException(message: String) : IOException(message)
 
+/**
+ * The phone's DNS first, then Cloudflare's DNS-over-HTTPS (1.1.1.1). A new trycloudflare.com name can
+ * take a moment to appear; a phone that asked too early may cache "not found" for minutes, and some
+ * networks don't resolve these names at all.
+ */
+private object FallbackDns : Dns {
+    private val doh by lazy {
+        DnsOverHttps.Builder()
+            .client(OkHttpClient())
+            .url("https://cloudflare-dns.com/dns-query".toHttpUrl())
+            .bootstrapDnsHosts(InetAddress.getByName("1.1.1.1"), InetAddress.getByName("1.0.0.1"))
+            .build()
+    }
+
+    override fun lookup(hostname: String): List<InetAddress> = try {
+        Dns.SYSTEM.lookup(hostname)
+    } catch (e: UnknownHostException) {
+        try {
+            doh.lookup(hostname)
+        } catch (fallback: Exception) {
+            throw e
+        }
+    }
+}
+
 /** Client for voxcpm-app/server/server.py. */
 class VoxApi(private val baseUrl: String, private val apiKey: String) {
 
     private val client = OkHttpClient.Builder()
+        .dns(FallbackDns)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.MINUTES) // a long text on a CPU-only server can take many minutes
         .writeTimeout(2, TimeUnit.MINUTES)
@@ -95,8 +125,8 @@ class VoxApi(private val baseUrl: String, private val apiKey: String) {
     } catch (e: UnknownHostException) {
         throw VoxApiException(
             if (baseUrl.contains("trycloudflare.com")) {
-                "This server address no longer exists: its Colab or Kaggle session has stopped (closed tab, " +
-                    "idle timeout or GPU limit). Start the notebook again and paste its new address in Settings."
+                "Can't find $baseUrl. Check that Settings has the address from the notebook you are running " +
+                    "now (each run makes a new one). If the session stopped, start it again and paste its new address."
             } else {
                 "Can't find the server ${e.message.orEmpty()}. Check the address in Settings and your internet."
             },
