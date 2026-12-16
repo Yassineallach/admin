@@ -19,6 +19,9 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 private const val POLL_MS = 2000L
+/** How long to wait for a server that is still loading its model, and how often to ask. */
+private const val MAX_LOADING_WAIT_MS = 15 * 60_000L
+private const val LOADING_POLL_MS = 5000L
 /** How long to keep checking on a clip without any answer before giving up on the connection. */
 private const val MAX_SILENCE_MS = 3 * 60_000L
 
@@ -213,11 +216,29 @@ class VoxApi(private val baseUrl: String, private val apiKey: String) {
 
     /** Queues the clip; returns its job id, or null when the server is too old to have /jobs. */
     private fun submitJob(req: TtsRequest): String? {
-        val request = Request.Builder().url(url("/jobs")).auth().post(formBody(req)).build()
-        execute(request).use { response ->
-            if (response.code == 404 || response.code == 405) return null
-            ensureOk(response)
-            return JSONObject(response.body!!.string()).getString("id").also { currentJob = it }
+        val started = System.currentTimeMillis()
+        while (true) {
+            val request = Request.Builder().url(url("/jobs")).auth().post(formBody(req)).build()
+            execute(request).use { response ->
+                if (response.code == 404 || response.code == 405) return null
+                // A server that just started (e.g. Modal after a break) answers 503 while its model loads.
+                val loading = response.code == 503 && response.peekBody(2000).string().contains("Still loading")
+                if (!loading) {
+                    ensureOk(response)
+                    statusNote = null
+                    return JSONObject(response.body!!.string()).getString("id").also { currentJob = it }
+                }
+            }
+            val waitedMs = System.currentTimeMillis() - started
+            if (waitedMs > MAX_LOADING_WAIT_MS) {
+                throw VoxApiException("The server is still loading its model after 15 minutes. Check the server.")
+            }
+            statusNote = "server is loading the model (${waitedMs / 1000}s; a first start can take a few minutes)"
+            try {
+                Thread.sleep(LOADING_POLL_MS)
+            } catch (e: InterruptedException) {
+                throw IOException("Canceled")
+            }
         }
     }
 

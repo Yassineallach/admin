@@ -49,6 +49,16 @@ private const val KAGGLE_NEW_NOTEBOOK_URL = "https://www.kaggle.com/code/new"
 
 /** Notebooks with MODEL preset, written by server/make_notebooks.py. */
 private fun colabUrl(model: String) = "https://colab.research.google.com/github/$REPO_PATH/notebooks/Colab_$model.ipynb"
+private fun lightningCommand(model: String) = "curl -fsSLO $NOTEBOOK_BASE/notebooks/Lightning_$model.ipynb"
+private const val LIGHTNING_URL = "https://lightning.ai/"
+private const val MODAL_GUIDE_URL =
+    "https://github.com/yassineallach/admin/blob/claude/android-voxcpm-voice-app-8pkl1u/voxcpm-app/README.md#modal-a-fixed-address-without-a-notebook"
+
+/** Models Modal can run (server/modal_app.py), by the name the app shows. */
+private val modalModels = mapOf(
+    "VoxCPM2" to "voxcpm", "OmniVoice" to "omnivoice", "Chatterbox" to "chatterbox", "Chatterbox-Turbo" to "chatterbox-turbo",
+)
+
 private fun kaggleUrl(model: String) =
     "https://www.kaggle.com/kernels/welcome?src=https://github.com/$REPO_PATH/notebooks/Kaggle_$model.ipynb"
 
@@ -162,9 +172,52 @@ private fun ServerLaunchCard(vm: MainViewModel) {
                     }
                 }
             }
+            Text("3. Or Lightning AI (free monthly GPU hours, setup is kept between sessions)", style = MaterialTheme.typography.labelLarge)
             Text(
-                "When it shows \"$model is ready\" and a https://….trycloudflare.com address, copy the address " +
-                    "and tap Paste next to Server URL above, then Test connection.",
+                "Open a Studio with a GPU (T4 or L4), copy the command for $model, paste it in the Studio's " +
+                    "terminal, open the downloaded notebook and Run All.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(lightningCommand(model)))
+                        Toast.makeText(context, "Command copied — paste it in the Studio's terminal", Toast.LENGTH_LONG).show()
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Default.ContentCopy, null); Spacer(Modifier.width(6.dp)); Text("Copy command")
+                }
+                Button(
+                    onClick = { open(LIGHTNING_URL) },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7B2FF7), contentColor = Color.White),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Default.OpenInBrowser, null); Spacer(Modifier.width(6.dp)); Text("Lightning AI")
+                }
+            }
+
+            Text("4. Or Modal: a fixed address, no notebook", style = MaterialTheme.typography.labelLarge)
+            Text(
+                if (model in modalModels) {
+                    "One-time setup on a PC (about 10 minutes), then $model runs whenever the app asks, at the " +
+                        "same address every time. Free monthly credit; it only counts while the server is on."
+                } else {
+                    "Modal runs VoxCPM2, OmniVoice and Chatterbox; $model needs Colab, Kaggle or Lightning."
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Button(
+                onClick = { open(MODAL_GUIDE_URL) },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF62DE61), contentColor = Color.Black),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Default.OpenInBrowser, null); Spacer(Modifier.width(8.dp)); Text("Modal setup guide")
+            }
+
+            Text(
+                "When the notebook prints \"Server URL for the app\", copy that address and tap Paste next to " +
+                    "Server URL above, then Test connection. With ngrok or Modal the address stays the same.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }

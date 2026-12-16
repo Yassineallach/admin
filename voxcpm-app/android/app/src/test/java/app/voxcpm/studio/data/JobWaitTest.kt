@@ -57,6 +57,28 @@ class JobWaitTest {
         assertEquals(null, api.statusNote)
     }
 
+    @Test fun waitsWhileTheServerLoadsItsModel() {
+        val submits = AtomicInteger()
+        val notes = mutableListOf<String?>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.method == "POST" && submits.incrementAndGet() <= 2 ->
+                    MockResponse().setResponseCode(503).setBody("""{"detail":"Still loading OmniVoice. Try again in a minute."}""")
+                request.method == "POST" -> MockResponse().setBody("""{"id":"j3","status":"queued"}""")
+                request.path == "/jobs/j3/audio" -> MockResponse().setBody(wav()).addHeader("X-Seed", "3")
+                else -> MockResponse().setBody("""{"status":"done"}""")
+            }
+        }
+        val api = VoxApi(server.url("/").toString(), "")
+        val watcher = Thread { while (!Thread.currentThread().isInterrupted) { notes += api.statusNote; Thread.sleep(200) } }
+        watcher.start()
+        val result = api.synthesize(req(), File.createTempFile("vox", ".wav"))
+        watcher.interrupt(); watcher.join()
+        assertEquals(3, result.seed)
+        assertEquals(3, submits.get())
+        assertTrue(notes.toString(), notes.any { it?.startsWith("server is loading the model") == true })
+    }
+
     @Test fun givesUpWhenTheServerStopsAnswering() {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =

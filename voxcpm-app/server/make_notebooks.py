@@ -9,7 +9,15 @@ import os
 import re
 
 MODELS = ["VoxCPM2", "IndexTTS-2.5", "OmniVoice", "Chatterbox", "Chatterbox-Turbo"]
-SITES = {"Colab": "VoxCPM_Server_Colab.ipynb", "Kaggle": "VoxCPM_Server_Kaggle.ipynb"}
+SITES = {"Colab": "VoxCPM_Server_Colab.ipynb", "Kaggle": "VoxCPM_Server_Kaggle.ipynb", "Lightning": "VoxCPM_Server_Kaggle.ipynb"}
+
+LIGHTNING_INTRO = (
+    "1. Run this in a Lightning AI Studio with a GPU (T4 or L4): open it from the Studio's file browser.\n"
+    "2. For a fixed ngrok address, add NGROK_TOKEN under the Studio's environment variables / secrets "
+    "(or type it in the first cell).\n"
+    "3. Run all cells. The last one prints the address for the app's **Settings → Server URL**.\n"
+    "4. Stop the Studio when you're done, so its free GPU hours aren't used while idle."
+)
 
 here = os.path.dirname(os.path.abspath(__file__))
 out_dir = os.path.join(here, "notebooks")
@@ -25,6 +33,8 @@ for site, source in SITES.items():
         assert n == 1, "MODEL line not found in " + source
         nb["cells"][1]["source"] = cell
         intro = "".join(nb["cells"][0]["source"]).split("\n", 1)[1].lstrip("\n")
+        if site == "Lightning":
+            intro = LIGHTNING_INTRO
         # The model is already chosen in these copies.
         intro = re.sub(r"Pick the \*\*MODEL\*\* in the first cell(?: \([^)]*\))?, then ", "Then ", intro)
         nb["cells"][0]["source"] = (
