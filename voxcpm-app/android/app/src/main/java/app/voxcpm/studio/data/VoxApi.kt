@@ -10,6 +10,7 @@ import okhttp3.Response
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
@@ -77,12 +78,29 @@ class VoxApi(private val baseUrl: String, private val apiKey: String) {
         return base.trimEnd('/') + path
     }
 
-    fun health(): ServerInfo {
+    fun health(): ServerInfo = explainGoneHost {
         val request = Request.Builder().url(url("/health")).auth().get().build()
         client.newCall(request).execute().use { response ->
             ensureOk(response)
-            return ServerInfo.fromJson(JSONObject(response.body!!.string()))
+            ServerInfo.fromJson(JSONObject(response.body!!.string()))
         }
+    }
+
+    /**
+     * A trycloudflare.com address only exists while its notebook runs: once Colab or Kaggle stops
+     * the session, the name stops resolving. Say that instead of "Unable to resolve host".
+     */
+    private fun <T> explainGoneHost(block: () -> T): T = try {
+        block()
+    } catch (e: UnknownHostException) {
+        throw VoxApiException(
+            if (baseUrl.contains("trycloudflare.com")) {
+                "This server address no longer exists: its Colab or Kaggle session has stopped (closed tab, " +
+                    "idle timeout or GPU limit). Start the notebook again and paste its new address in Settings."
+            } else {
+                "Can't find the server ${e.message.orEmpty()}. Check the address in Settings and your internet."
+            },
+        )
     }
 
     /**
@@ -92,16 +110,16 @@ class VoxApi(private val baseUrl: String, private val apiKey: String) {
      * until the audio is ready, so tunnels that cut long requests (Cloudflare: ~100 s, error 524)
      * can't break slow generations. Older servers fall back to a single /tts request.
      */
-    fun synthesize(req: TtsRequest, output: File): TtsResult {
+    fun synthesize(req: TtsRequest, output: File): TtsResult = explainGoneHost {
         if (jobsSupported != false) {
             val job = submitJob(req)
             if (job != null) {
                 jobsSupported = true
-                return awaitJob(job, output)
+                return@explainGoneHost awaitJob(job, output)
             }
             jobsSupported = false
         }
-        return synthesizeDirect(req, output)
+        synthesizeDirect(req, output)
     }
 
     private fun formBody(req: TtsRequest): MultipartBody {
