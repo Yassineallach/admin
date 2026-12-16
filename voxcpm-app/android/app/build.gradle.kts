@@ -12,8 +12,8 @@ android {
         applicationId = "app.voxcpm.studio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "2.9"
+        versionCode = 21
+        versionName = "2.10"
     }
 
     // The app's own signing key, kept out of git: VOXCPM_KEYSTORE, or app/voxcpm-studio.keystore.
@@ -72,4 +72,5 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }

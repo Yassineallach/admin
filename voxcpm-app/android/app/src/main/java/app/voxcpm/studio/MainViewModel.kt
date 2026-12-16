@@ -447,14 +447,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val rate = settings.secPerChar
         if (rate <= 0f) {
             progressFraction = null
-            progressText = "$prefix${formatTime(elapsed)} elapsed · estimating time…"
+            progressText = "$prefix${formatTime(elapsed)} elapsed · estimating time…" + serverNote()
             return
         }
         val left = timeLeft(rate)
         progressFraction = (elapsed / (elapsed + left)).coerceIn(0f, 0.99f)
         progressText = "$prefix${formatTime(elapsed)} elapsed · " +
-            if (left < 1f) "almost done…" else "about ${formatTime(left)} left"
+            (if (left < 1f) "almost done…" else "about ${formatTime(left)} left") + serverNote()
     }
+
+    /** What the server says about the clip in progress, e.g. "\nServer is generating". */
+    private fun serverNote() = activeApi?.statusNote?.let { "\n" + it.replaceFirstChar(Char::uppercase) }.orEmpty()
 
     private fun learnSpeed(seconds: Float, cost: Float) {
         val measured = seconds / cost

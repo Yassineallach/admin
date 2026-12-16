@@ -19,8 +19,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 private const val POLL_MS = 2000L
-/** Consecutive failed status checks (about a minute) before giving up on a flaky connection. */
-private const val MAX_NETWORK_FAILURES = 30
+/** How long to keep checking on a clip without any answer before giving up on the connection. */
+private const val MAX_SILENCE_MS = 3 * 60_000L
 
 data class TtsRequest(
     val text: String,
@@ -100,6 +100,15 @@ class VoxApi(private val baseUrl: String, private val apiKey: String) {
         .build()
 
     @Volatile private var currentCall: Call? = null
+
+    /** Short timeouts for the quick status checks: a stalled tunnel must not hang one for long. */
+    private val pollClient by lazy {
+        client.newBuilder().readTimeout(20, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS).build()
+    }
+
+    /** What the server last said about the clip in progress, for the progress line. */
+    @Volatile var statusNote: String? = null
+        private set
 
     @Volatile private var cancelled = false
     @Volatile private var currentJob: String? = null
@@ -194,9 +203,9 @@ class VoxApi(private val baseUrl: String, private val apiKey: String) {
         return body.build()
     }
 
-    private fun execute(request: Request): Response {
+    private fun execute(request: Request, using: OkHttpClient = client): Response {
         if (cancelled) throw IOException("Canceled")
-        return client.newCall(request).also { currentCall = it }.execute()
+        return using.newCall(request).also { currentCall = it }.execute()
     }
 
     /** Queues the clip; returns its job id, or null when the server is too old to have /jobs. */
@@ -210,12 +219,13 @@ class VoxApi(private val baseUrl: String, private val apiKey: String) {
     }
 
     private fun awaitJob(job: String, output: File): TtsResult {
-        var networkFailures = 0
+        var lastAnswer = System.currentTimeMillis()
+        statusNote = "sent to the server"
         try {
             while (true) {
                 Thread.sleep(POLL_MS)
                 val status = try {
-                    execute(Request.Builder().url(url("/jobs/$job")).auth().get().build()).use { response ->
+                    execute(Request.Builder().url(url("/jobs/$job")).auth().get().build(), pollClient).use { response ->
                         if (response.code == 404) {
                             throw VoxApiException("The server lost this clip (was it restarted?). Try again.")
                         }
@@ -227,11 +237,25 @@ class VoxApi(private val baseUrl: String, private val apiKey: String) {
                 } catch (e: VoxApiException) {
                     throw e
                 } catch (e: IOException) {
-                    // Mobile data drops for a moment: keep waiting, the server is still working.
-                    if (cancelled || ++networkFailures > MAX_NETWORK_FAILURES) throw e
+                    // Mobile data or the tunnel drops for a moment: keep waiting, the server is still working.
+                    if (cancelled) throw e
+                    val silentMs = System.currentTimeMillis() - lastAnswer
+                    if (silentMs > MAX_SILENCE_MS) {
+                        throw VoxApiException(
+                            "Lost contact with the server for 3 minutes. Its tunnel has probably dropped: run the " +
+                                "notebook's last cell again, paste the new address in Settings, then press Resume.",
+                        )
+                    }
+                    statusNote = "no answer from the server for ${silentMs / 1000}s"
                     continue
                 }
-                networkFailures = 0
+                lastAnswer = System.currentTimeMillis()
+                statusNote = when (status.optString("status")) {
+                    "queued" -> "waiting in the server's queue" +
+                        status.optInt("position").takeIf { it > 0 }?.let { " ($it ahead)" }.orEmpty()
+                    "running" -> "server is generating"
+                    else -> statusNote
+                }
                 when (status.optString("status")) {
                     "done" -> return downloadJob(job, output)
                     "error" -> throw VoxApiException(status.optString("error").ifBlank { "Generation failed" })
@@ -242,6 +266,7 @@ class VoxApi(private val baseUrl: String, private val apiKey: String) {
             throw IOException("Canceled")
         } finally {
             currentJob = null
+            statusNote = null
         }
     }
 
@@ -249,7 +274,9 @@ class VoxApi(private val baseUrl: String, private val apiKey: String) {
         var attempt = 0
         while (true) {
             try {
-                return execute(Request.Builder().url(url("/jobs/$job/audio")).auth().get().build()).use { readAudio(it, output) }
+                statusNote = "downloading the audio"
+                return execute(Request.Builder().url(url("/jobs/$job/audio")).auth().get().build(), pollClient)
+                    .use { readAudio(it, output) }
             } catch (e: VoxApiException) {
                 throw e
             } catch (e: IOException) {
