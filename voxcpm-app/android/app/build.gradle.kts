@@ -12,8 +12,8 @@ android {
         applicationId = "app.voxcpm.studio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "2.10"
+        versionCode = 22
+        versionName = "2.11"
     }
 
     // The app's own signing key, kept out of git: VOXCPM_KEYSTORE, or app/voxcpm-studio.keystore.

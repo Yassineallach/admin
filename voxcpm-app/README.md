@@ -129,6 +129,13 @@ uv pip install --python .venv/bin/python fastapi "uvicorn[standard]" python-mult
 Emotion descriptions use IndexTTS's small Qwen emotion model, which is loaded on GPU only
 (`INDEXTTS_QWEN_EMO=1` forces it on). The Modal deployment runs VoxCPM2 only.
 
+**A link that keeps working: ngrok.** Cloudflare's free quick tunnels stopped connecting from
+Colab and Kaggle at times; the notebooks then fall back to Pinggy (60-minute links). With a free
+[ngrok](https://ngrok.com) account the notebook uses ngrok first, and with ngrok's free static
+domain the address never changes. Store your authtoken and domain as secrets named `NGROK_TOKEN`
+and `NGROK_DOMAIN` (Colab: 🔑 Secrets with notebook access; Kaggle: Add-ons → Secrets, attached to
+the notebook), or type them in the notebook's first cell.
+
 **Your own PC (NVIDIA GPU, Python 3.10–3.12, CUDA 12+)**
 
 ```bash

@@ -128,8 +128,11 @@ class VoxApi(private val baseUrl: String, private val apiKey: String) {
         }
     }
 
-    private fun Request.Builder.auth(): Request.Builder =
-        if (apiKey.isNotEmpty()) header("Authorization", "Bearer $apiKey") else this
+    private fun Request.Builder.auth(): Request.Builder {
+        // ngrok's free plan can put a warning page in front of the server; this header skips it.
+        header("ngrok-skip-browser-warning", "1")
+        return if (apiKey.isNotEmpty()) header("Authorization", "Bearer $apiKey") else this
+    }
 
     private fun url(path: String): String {
         if (baseUrl.isBlank()) throw VoxApiException("Set the server URL in Settings first")
