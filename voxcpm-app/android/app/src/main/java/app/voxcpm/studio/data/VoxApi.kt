@@ -44,27 +44,47 @@ data class TtsResult(val seed: Int?, val durationSec: Float?, val generationSec:
 
 class VoxApiException(message: String) : IOException(message)
 
+/** Every *.trycloudflare.com quick tunnel is served from these Cloudflare addresses. */
+internal val TRYCLOUDFLARE_IPS = listOf("104.16.230.132", "104.16.231.132")
+
+private fun dohResolver(url: String, vararg bootstrap: String): Dns = DnsOverHttps.Builder()
+    .client(OkHttpClient())
+    .url(url.toHttpUrl())
+    .bootstrapDnsHosts(bootstrap.map { InetAddress.getByName(it) })
+    .build()
+
 /**
- * The phone's DNS first, then Cloudflare's DNS-over-HTTPS (1.1.1.1). A new trycloudflare.com name can
- * take a moment to appear; a phone that asked too early may cache "not found" for minutes, and some
- * networks don't resolve these names at all.
+ * Finds a server's address even when the phone's DNS can't: a new trycloudflare.com name can be
+ * cached as "not found" if looked up too early, and some networks, Private DNS or ad-blocking
+ * settings don't resolve these names at all. Tries each resolver in turn; for trycloudflare.com
+ * it finally uses Cloudflare's fixed tunnel addresses, which needs no lookup at all.
  */
-private object FallbackDns : Dns {
-    private val doh by lazy {
-        DnsOverHttps.Builder()
-            .client(OkHttpClient())
-            .url("https://cloudflare-dns.com/dns-query".toHttpUrl())
-            .bootstrapDnsHosts(InetAddress.getByName("1.1.1.1"), InetAddress.getByName("1.0.0.1"))
-            .build()
+internal class FallbackDns(private val resolvers: List<Dns>) : Dns {
+    override fun lookup(hostname: String): List<InetAddress> {
+        var firstError: UnknownHostException? = null
+        for (resolver in resolvers) {
+            try {
+                val found = resolver.lookup(hostname)
+                if (found.isNotEmpty()) return found
+            } catch (e: Exception) {
+                if (firstError == null) firstError = e as? UnknownHostException ?: UnknownHostException(hostname)
+            }
+        }
+        if (hostname.endsWith(".trycloudflare.com")) {
+            return TRYCLOUDFLARE_IPS.map { InetAddress.getByAddress(hostname, InetAddress.getByName(it).address) }
+        }
+        throw firstError ?: UnknownHostException(hostname)
     }
 
-    override fun lookup(hostname: String): List<InetAddress> = try {
-        Dns.SYSTEM.lookup(hostname)
-    } catch (e: UnknownHostException) {
-        try {
-            doh.lookup(hostname)
-        } catch (fallback: Exception) {
-            throw e
+    companion object {
+        val DEFAULT by lazy {
+            FallbackDns(
+                listOf(
+                    Dns.SYSTEM,
+                    dohResolver("https://cloudflare-dns.com/dns-query", "1.1.1.1", "1.0.0.1"),
+                    dohResolver("https://dns.google/dns-query", "8.8.8.8", "8.8.4.4"),
+                ),
+            )
         }
     }
 }
@@ -73,7 +93,7 @@ private object FallbackDns : Dns {
 class VoxApi(private val baseUrl: String, private val apiKey: String) {
 
     private val client = OkHttpClient.Builder()
-        .dns(FallbackDns)
+        .dns(FallbackDns.DEFAULT)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.MINUTES) // a long text on a CPU-only server can take many minutes
         .writeTimeout(2, TimeUnit.MINUTES)
