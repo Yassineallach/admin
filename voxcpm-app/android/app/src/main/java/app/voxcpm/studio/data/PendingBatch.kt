@@ -20,6 +20,7 @@ data class PendingBatch(
     val referencePath: String?,
     val options: EngineOptions = EngineOptions(),
     val project: String = "",
+    val inputId: String = "",
 ) {
     val remaining get() = texts.size - nextIndex
 
@@ -30,6 +31,7 @@ data class PendingBatch(
         .put("seed", seed ?: JSONObject.NULL).put("referencePath", referencePath ?: JSONObject.NULL)
         .put("options", options.toJson())
         .put("project", project)
+        .put("inputId", inputId)
 
     companion object {
         fun fromJson(o: JSONObject): PendingBatch {
@@ -47,6 +49,7 @@ data class PendingBatch(
                 referencePath = if (o.isNull("referencePath")) null else o.getString("referencePath"),
                 options = EngineOptions.fromJson(o.optJSONObject("options")),
                 project = o.optString("project"),
+                inputId = o.optString("inputId"),
             )
         }
     }

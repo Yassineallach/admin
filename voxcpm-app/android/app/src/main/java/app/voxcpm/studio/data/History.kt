@@ -21,6 +21,9 @@ data class HistoryItem(
     val options: EngineOptions = EngineOptions(),
     /** Project the clip belongs to; "" for clips made before projects existed ("Unsorted"). */
     val project: String = "",
+    /** The Generate press (see [InputStore]) the clip came from, and which of its lines; "" / -1 for older clips. */
+    val inputId: String = "",
+    val inputLine: Int = -1,
 ) {
     fun file(dir: File) = File(dir, "$id.wav")
 
@@ -32,6 +35,7 @@ data class HistoryItem(
         .put("referencePath", referencePath ?: JSONObject.NULL)
         .put("options", options.toJson())
         .put("project", project)
+        .put("inputId", inputId).put("inputLine", inputLine)
 
     companion object {
         fun fromJson(o: JSONObject) = HistoryItem(
@@ -48,6 +52,8 @@ data class HistoryItem(
             referencePath = if (o.isNull("referencePath")) null else o.getString("referencePath"),
             options = EngineOptions.fromJson(o.optJSONObject("options")),
             project = o.optString("project"),
+            inputId = o.optString("inputId"),
+            inputLine = o.optInt("inputLine", -1),
         )
     }
 }

@@ -28,6 +28,11 @@ class Settings(context: Context) {
         }.getOrDefault(emptyList())
         set(value) = prefs.edit().putString("projects", JSONArray(value).toString()).apply()
 
+    /** How History groups clips: "project" or "input". */
+    var historyGroupBy: String
+        get() = prefs.getString("history_group_by", "project") ?: "project"
+        set(value) = prefs.edit().putString("history_group_by", value).apply()
+
     /** The saved voice picked last time in Voice clone mode. */
     var selectedVoiceId: String?
         get() = prefs.getString("selected_voice", null)

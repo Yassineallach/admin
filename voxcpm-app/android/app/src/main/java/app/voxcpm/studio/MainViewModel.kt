@@ -8,6 +8,7 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -17,9 +18,11 @@ import app.voxcpm.studio.data.EngineOptions
 import app.voxcpm.studio.data.HistoryItem
 import app.voxcpm.studio.data.ServerInfo
 import app.voxcpm.studio.data.HistoryStore
+import app.voxcpm.studio.data.InputStore
 import app.voxcpm.studio.data.PendingBatch
 import app.voxcpm.studio.data.PendingBatchStore
 import app.voxcpm.studio.data.ReferenceStore
+import app.voxcpm.studio.data.SavedInput
 import app.voxcpm.studio.data.SavedVoice
 import app.voxcpm.studio.data.VoiceStore
 import app.voxcpm.studio.data.ZIP_ENTRY_OVERHEAD
@@ -75,6 +78,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val pendingStore = PendingBatchStore(app)
     private val referenceStore = ReferenceStore(app)
     private val voiceStore = VoiceStore(app)
+    private val inputStore = InputStore(app)
     val historyDir: File get() = historyStore.dir
 
     // Generate form
@@ -137,6 +141,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 0..1 once there is a time estimate, null while still estimating. */
     var progressFraction by mutableStateOf<Float?>(null)
         private set
+    /** The text entered for each Generate press, by id, for grouping History by input. */
+    val inputs = mutableStateMapOf<String, SavedInput>().apply { putAll(inputStore.load()) }
+    /** "project" or "input". */
+    var historyGroupBy by mutableStateOf(settings.historyGroupBy)
+        private set
+
+    fun groupHistoryBy(mode: String) {
+        historyGroupBy = mode
+        settings.historyGroupBy = mode
+    }
+
+    private fun persistInputs() {
+        val snapshot = inputs.toMap()
+        viewModelScope.launch(Dispatchers.IO) { inputStore.save(snapshot) }
+    }
+
     // Projects: clips are grouped by project in History; new clips go into the current one.
     val projects = mutableStateListOf<String>()
     var currentProject by mutableStateOf("")
@@ -310,9 +330,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             VoiceMode.Design -> voiceDescription.trim()
             VoiceMode.Clone -> styleControl.trim()
         }
+        val inputId = UUID.randomUUID().toString()
         val batch = try {
             pendingStore.clear()
             PendingBatch(
+                inputId = inputId,
                 texts = texts, nextIndex = 0, doneIds = emptyList(),
                 control = control, mode = mode.label,
                 promptText = if (reference != null && serverInfo.transcript) promptText.trim() else "",
@@ -327,6 +349,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             error = "Could not prepare the reference audio: ${e.message}"; return
         }
+        inputs[inputId] = SavedInput(text.trim(), System.currentTimeMillis())
+        persistInputs()
         lastBatch.clear()
         run(batch)
     }
@@ -414,6 +438,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         cfgValue = start.cfgValue, timesteps = start.timesteps,
                         promptText = start.promptText, referencePath = start.referencePath,
                         options = start.options, project = start.project,
+                        inputId = start.inputId, inputLine = i,
                     )
                     history.add(0, item)
                     persistHistory()
@@ -777,6 +802,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         lastBatch.remove(item)
         persistHistory()
         cleanUpReferences()
+        if (item.inputId.isNotEmpty() && history.none { it.inputId == item.inputId }) {
+            inputs.remove(item.inputId)
+            persistInputs()
+        }
     }
 
     fun exportTo(item: HistoryItem, uri: Uri) {

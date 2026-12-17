@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
@@ -50,6 +51,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,6 +65,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -83,35 +88,82 @@ fun HistoryScreen(vm: MainViewModel, modifier: Modifier = Modifier, onReuse: (Hi
         }
         return
     }
-    // Groups: the current project first, then the others in creation order, Unsorted last.
-    val byProject = vm.history.groupBy { it.project }
-    val order = (listOf(vm.currentProject) + vm.projects + "").distinct().filter { byProject.containsKey(it) }
     val collapsed = remember { mutableStateMapOf<String, Boolean>() }
+    val groups = if (vm.historyGroupBy == "input") groupByInput(vm) else groupByProject(vm)
     LazyColumn(
         modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "header") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "${vm.history.size} clips in ${order.size} " + if (order.size == 1) "group" else "groups",
-                    Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                )
-                // Oldest first, so the numbers follow the order the clips were made in.
-                DownloadAllButton(vm) { vm.history.reversed() }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Group by", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.width(12.dp))
+                    SingleChoiceSegmentedButtonRow {
+                        listOf("project" to "Project", "input" to "Input text").forEachIndexed { i, (mode, label) ->
+                            SegmentedButton(
+                                selected = vm.historyGroupBy == mode,
+                                onClick = { vm.groupHistoryBy(mode) },
+                                shape = SegmentedButtonDefaults.itemShape(i, 2),
+                            ) { Text(label) }
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${vm.history.size} clips in ${groups.size} " + if (groups.size == 1) "group" else "groups",
+                        Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                    )
+                    // Oldest first, so the numbers follow the order the clips were made in.
+                    DownloadAllButton(vm) { vm.history.reversed() }
+                }
             }
         }
-        order.forEach { project ->
-            val clips = byProject.getValue(project)
-            val isCollapsed = collapsed[project] == true
-            item(key = "project:$project") {
-                ProjectHeader(vm, project, clips, isCollapsed) { collapsed[project] = !isCollapsed }
+        groups.forEach { group ->
+            val isCollapsed = collapsed[group.key] == true
+            item(key = "group:${group.key}") {
+                if (group.project != null) {
+                    ProjectHeader(vm, group.project, group.inOrder, isCollapsed) { collapsed[group.key] = !isCollapsed }
+                } else {
+                    GroupHeader(vm, group.title, Icons.Default.Notes, group.inOrder, isCollapsed, fileTag = "input",
+                        onToggle = { collapsed[group.key] = !isCollapsed })
+                }
             }
-            if (!isCollapsed) items(clips, key = { it.id }) { HistoryCard(it, vm, onReuse) }
+            if (!isCollapsed) items(group.shown, key = { it.id }) { HistoryCard(it, vm, onReuse) }
         }
     }
 }
+
+/**
+ * A History group. [inOrder] is the order clips were made in (for Play all and ZIP numbering);
+ * [shown] is the order they are listed in. [project] is set when grouping by project.
+ */
+private class ClipGroup(
+    val key: String, val title: String, val inOrder: List<HistoryItem>, val shown: List<HistoryItem>,
+    val project: String? = null,
+)
+
+/** The current project first, then the others in creation order, Unsorted last; newest clips first. */
+private fun groupByProject(vm: MainViewModel): List<ClipGroup> {
+    val byProject = vm.history.groupBy { it.project }
+    return (listOf(vm.currentProject) + vm.projects + "").distinct().filter { byProject.containsKey(it) }.map { p ->
+        val clips = byProject.getValue(p)
+        ClipGroup("project:$p", projectLabel(p), clips.reversed(), clips, project = p)
+    }
+}
+
+/**
+ * One group per Generate press, titled with the text entered, clips in the order of its lines; newest
+ * input first. Clips from before inputs were recorded are grouped by identical text.
+ */
+private fun groupByInput(vm: MainViewModel): List<ClipGroup> =
+    vm.history.groupBy { it.inputId.ifEmpty { "text:" + it.text } }.map { (key, clips) ->
+        val inOrder = clips.sortedWith(compareBy<HistoryItem> { it.inputLine }.thenBy { it.createdAt })
+        val text = vm.inputs[clips.first().inputId]?.text ?: clips.first().text
+        val title = text.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" / ")
+        ClipGroup("input:$key", title, inOrder, inOrder)
+    }.sortedByDescending { group -> group.inOrder.maxOf { it.createdAt } }
 
 /** Saves the clips from [items] as one zip with files named 1.wav, 2.wav, … */
 @Composable
@@ -212,12 +264,19 @@ fun DownloadAllButton(vm: MainViewModel, fileTag: String = "", items: () -> List
     }
 }
 
-/** A project's heading in History: fold/unfold, play all, ZIP of just this project, rename, delete. */
+/** A group's heading in History: fold/unfold, Play all, a ZIP of just this group, and an optional menu. */
 @Composable
-private fun ProjectHeader(vm: MainViewModel, project: String, clips: List<HistoryItem>, collapsed: Boolean, onToggle: () -> Unit) {
+private fun GroupHeader(
+    vm: MainViewModel,
+    title: String,
+    icon: ImageVector,
+    clips: List<HistoryItem>,
+    collapsed: Boolean,
+    fileTag: String,
+    onToggle: () -> Unit,
+    menu: (@Composable (close: () -> Unit) -> Unit)? = null,
+) {
     var menuOpen by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf(false) }
     Card(
         Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
@@ -227,40 +286,52 @@ private fun ProjectHeader(vm: MainViewModel, project: String, clips: List<Histor
                 IconButton(onClick = onToggle) {
                     Icon(if (collapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess, if (collapsed) "Show" else "Hide")
                 }
-                Icon(Icons.Default.Folder, null)
+                Icon(icon, null)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "${projectLabel(project)} (${clips.size})",
+                    "$title (${clips.size})",
                     Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                if (project.isNotEmpty()) {
+                if (menu != null) {
                     Box {
-                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Project options") }
+                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Options") }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Rename project") },
-                                leadingIcon = { Icon(Icons.Default.Edit, null) },
-                                onClick = { menuOpen = false; renaming = true },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Delete project (keeps clips)") },
-                                leadingIcon = { Icon(Icons.Default.Delete, null) },
-                                onClick = { menuOpen = false; deleting = true },
-                            )
+                            menu { menuOpen = false }
                         }
                     }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Oldest first, like the order the clips were made in.
-                TextButton(onClick = { vm.playAll(clips.reversed()) }) {
+                TextButton(onClick = { vm.playAll(clips) }) {
                     Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(4.dp)); Text("Play all")
                 }
-                DownloadAllButton(vm, fileTag = project) { clips.reversed() }
+                DownloadAllButton(vm, fileTag = fileTag) { clips }
             }
         }
     }
+}
+
+/** A project's heading: the group heading plus rename and delete. [clips] are in the order made. */
+@Composable
+private fun ProjectHeader(vm: MainViewModel, project: String, clips: List<HistoryItem>, collapsed: Boolean, onToggle: () -> Unit) {
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    GroupHeader(
+        vm, projectLabel(project), Icons.Default.Folder, clips, collapsed, fileTag = project, onToggle = onToggle,
+        menu = if (project.isEmpty()) null else { close ->
+            DropdownMenuItem(
+                text = { Text("Rename project") },
+                leadingIcon = { Icon(Icons.Default.Edit, null) },
+                onClick = { close(); renaming = true },
+            )
+            DropdownMenuItem(
+                text = { Text("Delete project (keeps clips)") },
+                leadingIcon = { Icon(Icons.Default.Delete, null) },
+                onClick = { close(); deleting = true },
+            )
+        },
+    )
     if (renaming) {
         NameDialog(
             title = "Rename project",
