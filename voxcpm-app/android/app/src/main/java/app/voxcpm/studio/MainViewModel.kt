@@ -4,6 +4,7 @@ import android.app.Application
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -21,6 +22,8 @@ import app.voxcpm.studio.data.PendingBatchStore
 import app.voxcpm.studio.data.ReferenceStore
 import app.voxcpm.studio.data.SavedVoice
 import app.voxcpm.studio.data.VoiceStore
+import app.voxcpm.studio.data.ZIP_ENTRY_OVERHEAD
+import app.voxcpm.studio.data.planZipParts
 import app.voxcpm.studio.data.Settings
 import app.voxcpm.studio.data.TtsRequest
 import app.voxcpm.studio.data.VoxApi
@@ -31,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.OutputStream
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -737,29 +741,73 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val ctx = getApplication<Application>()
         return try {
             withContext(Dispatchers.IO) {
-                ZipOutputStream(ctx.contentResolver.openOutputStream(uri)!!.buffered()).use { zip ->
-                    items.forEachIndexed { i, item ->
-                        if (audio) {
-                            zip.putNextEntry(ZipEntry("${i + 1}.wav"))
-                            item.file(historyStore.dir).inputStream().use { it.copyTo(zip) }
-                            zip.closeEntry()
-                        }
-                        if (texts) {
-                            zip.putNextEntry(ZipEntry("${i + 1}.txt"))
-                            zip.write(item.text.toByteArray(Charsets.UTF_8))
-                            zip.closeEntry()
-                        }
+                ctx.contentResolver.openOutputStream(uri)!!.use { writeZip(it, items, 1, audio, texts) }
+            }
+            "Saved ${items.size} ${zipContents(audio, texts)} to ZIP"
+        } catch (e: Exception) {
+            "ZIP failed: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
+    /** Roughly how big the ZIP of [items] will be, in bytes. */
+    fun zipSize(items: List<HistoryItem>, audio: Boolean, texts: Boolean) = zipEntrySizes(items, audio, texts).sum()
+
+    /**
+     * Saves [items] as several ZIPs in the folder [treeUri], each under [ZIP_PART_LIMIT]: base_part1of3.zip, …
+     * Numbering continues across parts (part 2 starts where part 1 ended).
+     */
+    suspend fun exportZipParts(
+        items: List<HistoryItem>, treeUri: Uri, audio: Boolean, texts: Boolean, baseName: String,
+    ): String {
+        val resolver = getApplication<Application>().contentResolver
+        return try {
+            val parts = planZipParts(zipEntrySizes(items, audio, texts))
+            withContext(Dispatchers.IO) {
+                val folder = DocumentsContract.buildDocumentUriUsingTree(
+                    treeUri, DocumentsContract.getTreeDocumentId(treeUri),
+                )
+                parts.forEachIndexed { p, range ->
+                    val name = "${baseName}_part${p + 1}of${parts.size}.zip"
+                    val doc = DocumentsContract.createDocument(resolver, folder, "application/zip", name)
+                        ?: error("could not create $name")
+                    resolver.openOutputStream(doc)!!.use {
+                        writeZip(it, items.subList(range.first, range.last + 1), range.first + 1, audio, texts)
                     }
                 }
             }
-            val what = when {
-                audio && texts -> "clips and texts"
-                texts -> "texts"
-                else -> "clips"
-            }
-            "Saved ${items.size} $what to ZIP"
+            "Saved ${items.size} ${zipContents(audio, texts)} in ${parts.size} ZIPs, each under 20 MB"
         } catch (e: Exception) {
             "ZIP failed: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
+    private fun zipContents(audio: Boolean, texts: Boolean) = when {
+        audio && texts -> "clips and texts"
+        texts -> "texts"
+        else -> "clips"
+    }
+
+    private fun zipEntrySizes(items: List<HistoryItem>, audio: Boolean, texts: Boolean) = items.map { item ->
+        (if (audio) item.file(historyStore.dir).length() + ZIP_ENTRY_OVERHEAD else 0L) +
+            (if (texts) item.text.toByteArray(Charsets.UTF_8).size + ZIP_ENTRY_OVERHEAD else 0L)
+    }
+
+    /** Writes [items] as firstNumber.wav / firstNumber.txt, firstNumber+1…, into one ZIP. */
+    private fun writeZip(out: OutputStream, items: List<HistoryItem>, firstNumber: Int, audio: Boolean, texts: Boolean) {
+        ZipOutputStream(out.buffered()).use { zip ->
+            items.forEachIndexed { i, item ->
+                val number = firstNumber + i
+                if (audio) {
+                    zip.putNextEntry(ZipEntry("$number.wav"))
+                    item.file(historyStore.dir).inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+                if (texts) {
+                    zip.putNextEntry(ZipEntry("$number.txt"))
+                    zip.write(item.text.toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
+            }
         }
     }
 

@@ -36,6 +36,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -59,6 +60,7 @@ import androidx.core.content.FileProvider
 import app.voxcpm.studio.MainViewModel
 import app.voxcpm.studio.data.EngineOptions
 import app.voxcpm.studio.data.HistoryItem
+import app.voxcpm.studio.data.ZIP_PART_LIMIT
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.text.SimpleDateFormat
@@ -110,12 +112,35 @@ fun DownloadAllButton(vm: MainViewModel, items: () -> List<HistoryItem>) {
             }
         }
     }
-    fun export(audio: Boolean, texts: Boolean, name: String) {
+    var partsName by remember { mutableStateOf("") }
+    // Split ZIPs: pick a folder once, then every part is saved into it.
+    val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val clips = toExport
+        if (uri != null && clips.isNotEmpty()) {
+            zipping = true
+            scope.launch {
+                val message = vm.exportZipParts(clips, uri, contents.first, contents.second, partsName)
+                zipping = false
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    fun export(audio: Boolean, texts: Boolean, name: String, inParts: Boolean = false) {
         menuOpen = false
         contents = audio to texts
         toExport = items()
         val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-        launcher.launch("voxcpm_${name}_$stamp.zip")
+        if (inParts) {
+            partsName = "voxcpm_${name}_$stamp"
+            Toast.makeText(context, "Choose a folder for the parts", Toast.LENGTH_SHORT).show()
+            folderLauncher.launch(null)
+        } else {
+            launcher.launch("voxcpm_${name}_$stamp.zip")
+        }
+    }
+    // Offer parts only when the full ZIP would be over the limit.
+    val sizes = remember(menuOpen) {
+        if (menuOpen) items().let { vm.zipSize(it, true, false) to vm.zipSize(it, true, true) } else 0L to 0L
     }
     Box {
         OutlinedButton(onClick = { menuOpen = true }, enabled = !zipping) {
@@ -139,6 +164,26 @@ fun DownloadAllButton(vm: MainViewModel, items: () -> List<HistoryItem>) {
                 leadingIcon = { Icon(Icons.Default.FolderZip, null) },
                 onClick = { export(audio = true, texts = true, name = "clips_texts") },
             )
+            if (sizes.first > ZIP_PART_LIMIT || sizes.second > ZIP_PART_LIMIT) {
+                HorizontalDivider()
+                Text(
+                    "Over 20 MB (about ${sizes.second / 1_000_000} MB): save in parts under 20 MB each",
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+                if (sizes.first > ZIP_PART_LIMIT) {
+                    DropdownMenuItem(
+                        text = { Text("Audio only, in parts") },
+                        leadingIcon = { Icon(Icons.Default.AudioFile, null) },
+                        onClick = { export(audio = true, texts = false, name = "clips", inParts = true) },
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text("Audio + texts, in parts") },
+                    leadingIcon = { Icon(Icons.Default.FolderZip, null) },
+                    onClick = { export(audio = true, texts = true, name = "clips_texts", inParts = true) },
+                )
+            }
         }
     }
 }
