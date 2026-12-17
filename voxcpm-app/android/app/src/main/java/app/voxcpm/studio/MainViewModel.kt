@@ -137,6 +137,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 0..1 once there is a time estimate, null while still estimating. */
     var progressFraction by mutableStateOf<Float?>(null)
         private set
+    // Projects: clips are grouped by project in History; new clips go into the current one.
+    val projects = mutableStateListOf<String>()
+    var currentProject by mutableStateOf("")
+        private set
+
     /** When on, every non-empty line of [text] becomes its own clip. */
     var batchMode by mutableStateOf(false)
     /** Clips made by the most recent Generate press. */
@@ -161,6 +166,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // History & playback
     val history = mutableStateListOf<HistoryItem>().apply { addAll(historyStore.load()) }
+
+    init {
+        loadProjects()
+    }
     var playingId by mutableStateOf<String?>(null)
         private set
     private var player: MediaPlayer? = null
@@ -313,6 +322,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 seed = seedText.trim().toIntOrNull(),
                 referencePath = reference?.let { referenceStore.keep(it).absolutePath },
                 options = currentOptions(),
+                project = currentProject,
             )
         } catch (e: Exception) {
             error = "Could not prepare the reference audio: ${e.message}"; return
@@ -403,7 +413,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         createdAt = System.currentTimeMillis(),
                         cfgValue = start.cfgValue, timesteps = start.timesteps,
                         promptText = start.promptText, referencePath = start.referencePath,
-                        options = start.options,
+                        options = start.options, project = start.project,
                     )
                     history.add(0, item)
                     persistHistory()
@@ -641,6 +651,58 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun persistVoices() {
         val snapshot = voices.toList()
         viewModelScope.launch(Dispatchers.IO) { voiceStore.save(snapshot) }
+    }
+
+    /** Projects that exist, in creation order, from the saved list and the clips' own projects. */
+    private fun loadProjects() {
+        val names = (settings.projects + history.map { it.project }.reversed()).filter { it.isNotBlank() }.distinct()
+        projects.clear()
+        projects.addAll(names)
+        currentProject = settings.currentProject.takeIf { it.isEmpty() || it in names } ?: ""
+    }
+
+    fun selectProject(name: String) {
+        currentProject = name
+        settings.currentProject = name
+    }
+
+    /** Creates a project (or picks it if it already exists) and makes it the current one. */
+    fun createProject(name: String) {
+        val clean = name.trim().take(40)
+        if (clean.isEmpty()) return
+        if (clean !in projects) {
+            projects.add(clean)
+            settings.projects = projects.toList()
+        }
+        selectProject(clean)
+    }
+
+    fun renameProject(old: String, new: String) {
+        val clean = new.trim().take(40)
+        if (old.isEmpty() || clean.isEmpty() || clean == old) return
+        updateClips({ it.project == old }) { it.copy(project = clean) }
+        val i = projects.indexOf(old)
+        if (clean in projects) projects.remove(old) else if (i >= 0) projects[i] = clean
+        settings.projects = projects.toList()
+        if (currentProject == old) selectProject(clean)
+    }
+
+    /** Removes a project; its clips are kept and become Unsorted. */
+    fun deleteProject(name: String) {
+        updateClips({ it.project == name }) { it.copy(project = "") }
+        projects.remove(name)
+        settings.projects = projects.toList()
+        if (currentProject == name) selectProject("")
+    }
+
+    fun moveToProject(item: HistoryItem, project: String) {
+        updateClips({ it.id == item.id }) { it.copy(project = project) }
+    }
+
+    private fun updateClips(which: (HistoryItem) -> Boolean, change: (HistoryItem) -> HistoryItem) {
+        history.indices.filter { which(history[it]) }.forEach { history[it] = change(history[it]) }
+        lastBatch.indices.filter { which(lastBatch[it]) }.forEach { lastBatch[it] = change(lastBatch[it]) }
+        persistHistory()
     }
 
     fun engineName(engine: String) = when (engine) {

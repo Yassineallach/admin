@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,13 +27,19 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -47,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -75,6 +83,10 @@ fun HistoryScreen(vm: MainViewModel, modifier: Modifier = Modifier, onReuse: (Hi
         }
         return
     }
+    // Groups: the current project first, then the others in creation order, Unsorted last.
+    val byProject = vm.history.groupBy { it.project }
+    val order = (listOf(vm.currentProject) + vm.projects + "").distinct().filter { byProject.containsKey(it) }
+    val collapsed = remember { mutableStateMapOf<String, Boolean>() }
     LazyColumn(
         modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -82,18 +94,28 @@ fun HistoryScreen(vm: MainViewModel, modifier: Modifier = Modifier, onReuse: (Hi
     ) {
         item(key = "header") {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${vm.history.size} clips", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "${vm.history.size} clips in ${order.size} " + if (order.size == 1) "group" else "groups",
+                    Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                )
                 // Oldest first, so the numbers follow the order the clips were made in.
                 DownloadAllButton(vm) { vm.history.reversed() }
             }
         }
-        items(vm.history, key = { it.id }) { HistoryCard(it, vm, onReuse) }
+        order.forEach { project ->
+            val clips = byProject.getValue(project)
+            val isCollapsed = collapsed[project] == true
+            item(key = "project:$project") {
+                ProjectHeader(vm, project, clips, isCollapsed) { collapsed[project] = !isCollapsed }
+            }
+            if (!isCollapsed) items(clips, key = { it.id }) { HistoryCard(it, vm, onReuse) }
+        }
     }
 }
 
 /** Saves the clips from [items] as one zip with files named 1.wav, 2.wav, … */
 @Composable
-fun DownloadAllButton(vm: MainViewModel, items: () -> List<HistoryItem>) {
+fun DownloadAllButton(vm: MainViewModel, fileTag: String = "", items: () -> List<HistoryItem>) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var zipping by remember { mutableStateOf(false) }
@@ -130,12 +152,14 @@ fun DownloadAllButton(vm: MainViewModel, items: () -> List<HistoryItem>) {
         contents = audio to texts
         toExport = items()
         val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+        // The project's name in the file name, with only characters that are safe in file names.
+        val tag = fileTag.replace(Regex("[^\\p{L}\\p{N}_-]+"), "_").trim('_').take(30).let { if (it.isEmpty()) "" else "${it}_" }
         if (inParts) {
-            partsName = "voxcpm_${name}_$stamp"
+            partsName = "voxcpm_$tag${name}_$stamp"
             Toast.makeText(context, "Choose a folder for the parts", Toast.LENGTH_SHORT).show()
             folderLauncher.launch(null)
         } else {
-            launcher.launch("voxcpm_${name}_$stamp.zip")
+            launcher.launch("voxcpm_$tag${name}_$stamp.zip")
         }
     }
     // Offer parts only when the full ZIP would be over the limit.
@@ -188,6 +212,75 @@ fun DownloadAllButton(vm: MainViewModel, items: () -> List<HistoryItem>) {
     }
 }
 
+/** A project's heading in History: fold/unfold, play all, ZIP of just this project, rename, delete. */
+@Composable
+private fun ProjectHeader(vm: MainViewModel, project: String, clips: List<HistoryItem>, collapsed: Boolean, onToggle: () -> Unit) {
+    var menuOpen by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onToggle) {
+                    Icon(if (collapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess, if (collapsed) "Show" else "Hide")
+                }
+                Icon(Icons.Default.Folder, null)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "${projectLabel(project)} (${clips.size})",
+                    Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (project.isNotEmpty()) {
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Project options") }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Rename project") },
+                                leadingIcon = { Icon(Icons.Default.Edit, null) },
+                                onClick = { menuOpen = false; renaming = true },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Delete project (keeps clips)") },
+                                leadingIcon = { Icon(Icons.Default.Delete, null) },
+                                onClick = { menuOpen = false; deleting = true },
+                            )
+                        }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Oldest first, like the order the clips were made in.
+                TextButton(onClick = { vm.playAll(clips.reversed()) }) {
+                    Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(4.dp)); Text("Play all")
+                }
+                DownloadAllButton(vm, fileTag = project) { clips.reversed() }
+            }
+        }
+    }
+    if (renaming) {
+        NameDialog(
+            title = "Rename project",
+            initial = project,
+            confirmLabel = "Rename",
+            onDismiss = { renaming = false },
+            onConfirm = { renaming = false; vm.renameProject(project, it) },
+        )
+    }
+    if (deleting) {
+        AlertDialog(
+            onDismissRequest = { deleting = false },
+            title = { Text("Delete project “$project”?") },
+            text = { Text("Its ${clips.size} clips are kept and move to Unsorted.") },
+            confirmButton = { TextButton(onClick = { deleting = false; vm.deleteProject(project) }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
+        )
+    }
+}
+
 @Composable
 fun HistoryCard(item: HistoryItem, vm: MainViewModel, onReuse: ((HistoryItem) -> Unit)?) {
     val context = LocalContext.current
@@ -229,6 +322,18 @@ fun HistoryCard(item: HistoryItem, vm: MainViewModel, onReuse: ((HistoryItem) ->
                 add(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.createdAt)))
             }.joinToString(" · ")
             Text(meta, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            var moving by remember { mutableStateOf(false) }
+            TextButton(onClick = { moving = true }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                Icon(Icons.Default.Folder, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(projectLabel(item.project), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
+            if (moving) {
+                MoveToProjectDialog(vm, item.project, onDismiss = { moving = false }) { project ->
+                    moving = false
+                    vm.moveToProject(item, project)
+                }
+            }
             if (regenerating) {
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {

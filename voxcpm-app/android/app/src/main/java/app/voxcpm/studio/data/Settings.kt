@@ -1,6 +1,7 @@
 package app.voxcpm.studio.data
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 
 class Settings(context: Context) {
@@ -13,6 +14,19 @@ class Settings(context: Context) {
     var apiKey: String
         get() = prefs.getString("api_key", "") ?: ""
         set(value) = prefs.edit().putString("api_key", value.trim()).apply()
+
+    /** Project new clips go into; "" means Unsorted. */
+    var currentProject: String
+        get() = prefs.getString("current_project", "") ?: ""
+        set(value) = prefs.edit().putString("current_project", value).apply()
+
+    /** Project names in the order they were created, including ones without clips yet. */
+    var projects: List<String>
+        get() = runCatching {
+            val a = JSONArray(prefs.getString("projects", "[]"))
+            (0 until a.length()).map { a.getString(it) }
+        }.getOrDefault(emptyList())
+        set(value) = prefs.edit().putString("projects", JSONArray(value).toString()).apply()
 
     /** The saved voice picked last time in Voice clone mode. */
     var selectedVoiceId: String?

@@ -19,6 +19,8 @@ data class HistoryItem(
     val promptText: String = "",
     val referencePath: String? = null,
     val options: EngineOptions = EngineOptions(),
+    /** Project the clip belongs to; "" for clips made before projects existed ("Unsorted"). */
+    val project: String = "",
 ) {
     fun file(dir: File) = File(dir, "$id.wav")
 
@@ -29,6 +31,7 @@ data class HistoryItem(
         .put("cfgValue", cfgValue.toDouble()).put("timesteps", timesteps).put("promptText", promptText)
         .put("referencePath", referencePath ?: JSONObject.NULL)
         .put("options", options.toJson())
+        .put("project", project)
 
     companion object {
         fun fromJson(o: JSONObject) = HistoryItem(
@@ -44,6 +47,7 @@ data class HistoryItem(
             promptText = o.optString("promptText"),
             referencePath = if (o.isNull("referencePath")) null else o.getString("referencePath"),
             options = EngineOptions.fromJson(o.optJSONObject("options")),
+            project = o.optString("project"),
         )
     }
 }

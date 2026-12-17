@@ -19,6 +19,7 @@ data class PendingBatch(
     /** Private copy of the clone reference (see [ReferenceStore]), so clearing the cache can't break a resume. */
     val referencePath: String?,
     val options: EngineOptions = EngineOptions(),
+    val project: String = "",
 ) {
     val remaining get() = texts.size - nextIndex
 
@@ -28,6 +29,7 @@ data class PendingBatch(
         .put("cfgValue", cfgValue.toDouble()).put("timesteps", timesteps)
         .put("seed", seed ?: JSONObject.NULL).put("referencePath", referencePath ?: JSONObject.NULL)
         .put("options", options.toJson())
+        .put("project", project)
 
     companion object {
         fun fromJson(o: JSONObject): PendingBatch {
@@ -44,6 +46,7 @@ data class PendingBatch(
                 seed = if (o.isNull("seed")) null else o.getInt("seed"),
                 referencePath = if (o.isNull("referencePath")) null else o.getString("referencePath"),
                 options = EngineOptions.fromJson(o.optJSONObject("options")),
+                project = o.optString("project"),
             )
         }
     }

@@ -126,6 +126,7 @@ fun GenerateScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 Icon(Icons.Default.Memory, null, Modifier.size(18.dp))
             })
         }
+        ProjectPicker(vm)
 
         val clipCount = vm.pendingTexts().size
         OutlinedTextField(
@@ -512,7 +513,7 @@ private fun MyVoices(vm: MainViewModel) {
 }
 
 @Composable
-private fun NameDialog(
+internal fun NameDialog(
     title: String,
     initial: String,
     confirmLabel: String,
