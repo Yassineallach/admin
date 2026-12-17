@@ -149,7 +149,18 @@ address never changes. Its free plan includes monthly credit that only counts wh
 on; it switches itself off 5 minutes after the last request. Modal runs VoxCPM2, OmniVoice,
 Chatterbox and Chatterbox-Turbo (IndexTTS-2.5 needs a notebook).
 
-One-time setup on a PC with Python 3.10 or newer:
+**From your phone (no PC):** open the
+[Modal setup notebook in Colab](https://colab.research.google.com/github/yassineallach/admin/blob/claude/android-voxcpm-voice-app-8pkl1u/voxcpm-app/server/Modal_Deploy_Colab.ipynb).
+It needs no GPU, so there is no queue:
+
+1. Make a free account at modal.com, then open **Settings → API Tokens → New Token**: copy the
+   **Token ID** (`ak-…`) and **Token Secret** (`as-…`).
+2. In the Colab notebook, click 🔑 **Secrets** on the left and add them as `MODAL_TOKEN_ID` and
+   `MODAL_TOKEN_SECRET` (switch on notebook access), or type them in its first cell.
+3. Pick the model and **Runtime → Run all**. It prints your address
+   (`https://<you>--voice-<model>-serve.modal.run`); put it in the app's Settings → Server URL once.
+
+**Or from a PC** with Python 3.10 or newer:
 
 1. Make a free account at modal.com.
 2. Download this project (on GitHub: Code → Download ZIP) and unzip it.
